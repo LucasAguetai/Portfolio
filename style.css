@@ -585,6 +585,8 @@ body {
 .pe-card:hover { border-color: rgba(34, 211, 238, 0.4); }
 
 .pe-image {
+  /* <figure> : on annule la marge par défaut du navigateur */
+  margin: 0;
   position: relative;
   border-radius: 14px;
   overflow: hidden;

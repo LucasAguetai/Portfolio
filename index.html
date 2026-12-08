@@ -28,21 +28,61 @@
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "Person",
-    "name": "Lucas Aguetaï",
-    "url": "https://lucas.aguetai.fr/",
-    "image": "https://lucas.aguetai.fr/assets/lucas-aguetai-portrait.png",
-    "jobTitle": "Apprenti ingénieur cybersécurité",
-    "worksFor": { "@type": "Organization", "name": "Cyber Test Systems" },
-    "alumniOf": [
-      { "@type": "CollegeOrUniversity", "name": "EPITA" },
-      { "@type": "CollegeOrUniversity", "name": "Université Sorbonne Paris Nord" }
-    ],
-    "knowsAbout": ["Cybersécurité", "Pentest", "Réseaux", "Reverse engineering", "Forensics"],
-    "knowsLanguage": ["fr", "en"],
-    "sameAs": [
-      "https://www.linkedin.com/in/aguetai",
-      "https://github.com/LucasAguetai"
+    "@graph": [
+      {
+        "@type": "Person",
+        "@id": "https://lucas.aguetai.fr/#lucas",
+        "name": "Lucas Aguetaï",
+        "url": "https://lucas.aguetai.fr/",
+        "image": "https://lucas.aguetai.fr/assets/lucas-aguetai-portrait.png",
+        "jobTitle": "Apprenti ingénieur cybersécurité",
+        "worksFor": { "@type": "Organization", "name": "Cyber Test Systems" },
+        "alumniOf": [
+          { "@type": "CollegeOrUniversity", "name": "EPITA" },
+          { "@type": "CollegeOrUniversity", "name": "Université Sorbonne Paris Nord" }
+        ],
+        "knowsAbout": ["Cybersécurité", "Pentest", "Réseaux", "Reverse engineering", "Forensics"],
+        "knowsLanguage": ["fr", "en"],
+        "sameAs": [
+          "https://www.linkedin.com/in/aguetai",
+          "https://github.com/LucasAguetai"
+        ]
+      },
+      {
+        "@type": "ImageObject",
+        "@id": "https://lucas.aguetai.fr/#photo-portrait",
+        "contentUrl": "https://lucas.aguetai.fr/assets/lucas-aguetai-portrait.png",
+        "url": "https://lucas.aguetai.fr/assets/lucas-aguetai-portrait.png",
+        "width": 432,
+        "height": 578,
+        "name": "Portrait de Lucas Aguetaï",
+        "caption": "Lucas Aguetaï, étudiant-ingénieur en cybersécurité à EPITA",
+        "representativeOfPage": true,
+        "about": { "@id": "https://lucas.aguetai.fr/#lucas" }
+      },
+      {
+        "@type": "ImageObject",
+        "@id": "https://lucas.aguetai.fr/#photo-pacific-endeavor",
+        "contentUrl": "https://lucas.aguetai.fr/assets/lucas-aguetai-pacific-endeavor.jpg",
+        "url": "https://lucas.aguetai.fr/assets/lucas-aguetai-pacific-endeavor.jpg",
+        "width": 2048,
+        "height": 1363,
+        "name": "Lucas Aguetaï instructeur à Pacific Endeavor",
+        "caption": "Lucas Aguetaï, instructeur à l'exercice cyber multinational Pacific Endeavor, accompagnant un participant lors d'un exercice de cybersécurité",
+        "about": { "@id": "https://lucas.aguetai.fr/#lucas" }
+      },
+      {
+        "@type": "ImageObject",
+        "@id": "https://lucas.aguetai.fr/#photo-eurosatory-2024",
+        "contentUrl": "https://lucas.aguetai.fr/assets/lucas-aguetai-eurosatory-2024.jpg",
+        "url": "https://lucas.aguetai.fr/assets/lucas-aguetai-eurosatory-2024.jpg",
+        "width": 1600,
+        "height": 1200,
+        "name": "Lucas Aguetaï exposant à Eurosatory 2024",
+        "caption": "Lucas Aguetaï, exposant pour Cyber Test Systems sur le stand du CTS-CTL au salon Eurosatory 2024, à Paris",
+        "contentLocation": { "@type": "Place", "name": "Paris, France" },
+        "about": { "@id": "https://lucas.aguetai.fr/#lucas" }
+      }
     ]
   }
   </script>
@@ -306,10 +346,12 @@
     <section id="projects" class="section">
       <h2 class="section-title" data-i18n="title-projects"><span class="section-index mono">05.</span> Projets</h2>
       <div class="glass pe-card">
-        <div class="pe-image">
-          <img src="assets/lucas-aguetai-pacific-endeavor.jpg" alt="Lucas Aguetaï accompagnant un participant lors de Pacific Endeavor">
-          <span class="pe-caption mono glass">📍 Pacific Endeavor</span>
-        </div>
+        <figure class="pe-image">
+          <img src="assets/lucas-aguetai-pacific-endeavor.jpg"
+               alt="Lucas Aguetaï, instructeur à l'exercice cyber multinational Pacific Endeavor, accompagnant un participant lors d'un exercice de cybersécurité"
+               width="2048" height="1363">
+          <figcaption class="pe-caption mono glass">📍 Pacific Endeavor</figcaption>
+        </figure>
         <div class="pe-content">
           <div class="timeline-badge mono">2023 &amp; 2024</div>
           <h3 data-i18n="pe-title">Pacific Endeavor <span class="at">·</span> Instructeur</h3>
@@ -331,10 +373,12 @@
         </div>
       </div>
       <div class="glass pe-card pe-flip">
-        <div class="pe-image">
-          <img src="assets/lucas-aguetai-eurosatory-2024.jpg" alt="Lucas Aguetaï sur le stand Cyber Test Systems à Eurosatory 2024">
-          <span class="pe-caption mono glass">📍 Eurosatory 2024</span>
-        </div>
+        <figure class="pe-image">
+          <img src="assets/lucas-aguetai-eurosatory-2024.jpg"
+               alt="Lucas Aguetaï, exposant pour Cyber Test Systems sur le stand du CTS-CTL au salon Eurosatory 2024, à Paris"
+               width="1600" height="1200">
+          <figcaption class="pe-caption mono glass">📍 Eurosatory 2024</figcaption>
+        </figure>
         <div class="pe-content">
           <div class="timeline-badge mono" data-i18n="eu-badge">Juin 2024 · Paris</div>
           <h3 data-i18n="eu-title">Eurosatory 2024 <span class="at">·</span> Exposant</h3>
