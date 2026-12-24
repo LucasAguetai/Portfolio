@@ -39,6 +39,17 @@
   document.body.appendChild(canvas);
   const ctx = canvas.getContext("2d");
 
+  /* La neige des cartes vit dans la page, sur un petit canvas par carte, et
+     défile avec elle. Dessinée sur le grand canvas, elle courait après les
+     cartes : un téléphone fait défiler la page sans attendre le JavaScript. */
+  const [pageLayer, navLayer] = ["", " fixed"].map((kind) => {
+    const el = document.createElement("div");
+    el.className = "snow-layer" + kind;
+    el.setAttribute("aria-hidden", "true");
+    document.body.appendChild(el);
+    return { el, x: 0, y: 0 };
+  });
+
   const btn = document.createElement("button");
   btn.id = "snow-toggle";
   btn.type = "button";
@@ -66,10 +77,15 @@
      On lit la taille affichée du canvas, pas celle de la fenêtre : innerWidth
      compte aussi la barre de défilement, et toute la neige serait décalée.
      Vérifié à chaque image, car la barre peut apparaître et la page changer
-     d'écran ou de zoom sans qu'aucun événement ne prévienne. */
-  let W = 0, H = 0;
+     d'écran ou de zoom sans qu'aucun événement ne prévienne.
+
+     Sur mobile, le canvas est aussi haut que l'écran barre d'adresse repliée et
+     calé en bas : il dépasse en haut de OY px quand la barre est dépliée. Tout
+     est repéré depuis le haut du canvas, donc rien ne saute quand elle bouge. */
+  let W = 0, H = 0, OY = 0;
   function fit() {
-    const { width, height } = canvas.getBoundingClientRect();
+    const { width, height, top } = canvas.getBoundingClientRect();
+    OY = -top;
     const dpr = Math.min(devicePixelRatio || 1, 2);
     const w = Math.round(width * dpr), h = Math.round(height * dpr);
     if (!w || !h) return;
@@ -99,8 +115,15 @@
      settle : vitesse à laquelle ce qui dépasse cap se tasse (au sol, un tas
               de neige doit tenir quelques minutes) */
   function makeSurface(el, cap, rate, settle) {
+    const cv = el && document.createElement("canvas");
+    const layer = el && (el.matches(".nav") ? navLayer : pageLayer);
+    if (el) layer.el.appendChild(cv);
     return {
       el, cap, rate, settle,
+      cv, layer, g: el ? cv.getContext("2d") : ctx,
+      px: 0, py: 0, tilt: 0, at: -Infinity,            // petit canvas : place, date du dessin
+      shown: new Float32Array(1),                      // … et neige qu'il montre
+      fade: "", veil: 0, was: 0,                       // opacité ; voile derrière la nav
       bins: new Float32Array(1), caps: new Float32Array(1), seed: Math.random() * 6.2832,
       edgeL: 0, edgeR: 0, y0: 0, slope: 0, round: 0,   // arête et rayon des coins
       left: 0, right: 0, bw: BIN,                      // zone enneigée, largeur d'un bac
@@ -146,7 +169,7 @@
       });
     }
     for (let i = surfaces.length - 1; i > 0; i--) {
-      if (!wanted.has(surfaces[i].el)) surfaces.splice(i, 1);
+      if (!wanted.has(surfaces[i].el)) surfaces.splice(i, 1)[0].cv.remove();
     }
     for (const [el, cap] of wanted) {
       const s = surfaces.find((q) => q.el === el);
@@ -161,7 +184,7 @@
     const cs = getComputedStyle(el);
     const w = el.offsetWidth, h = el.offsetHeight;
     const alpha = parseFloat(cs.opacity);   // cartes qui apparaissent en fondu
-    let edgeL = r.left, edgeR = r.right, y0 = r.top, slope = 0;
+    let edgeL = r.left, edgeR = r.right, y0 = r.top + OY, slope = 0;
 
     const tr = cs.transform;
     if (tr && tr !== "none" && w && h && typeof DOMMatrix === "function") {
@@ -175,7 +198,7 @@
         /* les quatre coins projetés sont recalés sur la boîte affichée : exact
            même en perspective, où son centre n'est pas celui de la carte */
         const dx = r.left - Math.min(a.x, b.x, c.x, d.x);
-        const dy = r.top - Math.min(a.y, b.y, c.y, d.y);
+        const dy = r.top + OY - Math.min(a.y, b.y, c.y, d.y);
         if (isFinite(dx) && isFinite(dy) && Math.abs(b.x - a.x) > 1) {
           slope = (b.y - a.y) / (b.x - a.x);
           edgeL = dx + Math.min(a.x, b.x);
@@ -191,9 +214,9 @@
       edgeL, edgeR, y0, slope, round,
       left: edgeL + round * 0.2,
       right: edgeR - round * 0.2,
-      bottom: r.bottom,
+      bottom: r.bottom + OY,
       alpha,
-      live: alpha > 0.02 && r.width > 0 && r.bottom > 0 && r.top < H + 40,
+      live: alpha > 0.02 && r.width > 0 && r.bottom > 0 && r.top + OY < H + 40,
     };
   }
 
@@ -220,6 +243,8 @@
       const old = s.bins;
       s.bins = new Float32Array(n);
       for (let i = 0; i < n; i++) s.bins[i] = old[Math.floor(i * old.length / n)];
+      s.shown = new Float32Array(n);
+      s.at = -Infinity;
       shapeCaps(s);
     }
     if (!s.ready) {
@@ -322,7 +347,7 @@
   /* ---------------- Pointeur ---------------- */
   const ptr = { x: -999, y: -999, px: -999, py: -999, vx: 0, vy: 0, down: false, inside: false };
   addEventListener("pointermove", (e) => {
-    ptr.x = e.clientX; ptr.y = e.clientY;
+    ptr.x = e.clientX; ptr.y = e.clientY + OY;
     if (!ptr.inside) { ptr.px = ptr.x; ptr.py = ptr.y; }   // pas de « coup de vent » à l'entrée
     ptr.inside = true;
   }, { passive: true });
@@ -369,14 +394,14 @@
   addEventListener("pointerdown", (e) => {
     if (!enabled || !FINE || e.button !== 0 || rolling) return;
     if (e.target.closest && e.target.closest("a, button, input, textarea")) return;
-    const grabbed = ballUnder(e.clientX, e.clientY);
-    if (!grabbed && !pileUnder(e.clientX, e.clientY)) return;
+    const x = e.clientX, y = e.clientY + OY, grabbed = ballUnder(x, y);
+    if (!grabbed && !pileUnder(x, y)) return;
     e.preventDefault();
     if (grabbed) {
       if (grabbed.base) grabbed.base.above = null;
       balls.splice(balls.indexOf(grabbed), 1);
     }
-    hold(grabbed || makeBall(e.clientX, e.clientY, 7));
+    hold(grabbed || makeBall(x, y, 7));
   });
 
   /* pas de sélection de texte pendant qu'on roule une boule */
@@ -592,12 +617,12 @@
      Une neige mate, ombrée à la craie du côté droit. */
   const WHITE = "#f0f4f9";
 
-  function snowFill(hi, lo) {
-    const g = ctx.createLinearGradient(0, hi, 0, lo);
-    g.addColorStop(0, "#f7f9fc");
-    g.addColorStop(0.5, "#e6edf6");
-    g.addColorStop(1, "#b9cae0");
-    return g;
+  function snowFill(g, hi, lo) {
+    const fill = g.createLinearGradient(0, hi, 0, lo);
+    fill.addColorStop(0, "#f7f9fc");
+    fill.addColorStop(0.5, "#e6edf6");
+    fill.addColorStop(1, "#b9cae0");
+    return fill;
   }
   /* Au sol, le dégradé suit l'épaisseur moyenne de la couche, tas exclus :
      sinon toute la neige changerait de teinte dès qu'un tas se forme. */
@@ -605,19 +630,26 @@
     const { bins, caps } = ground;
     let sum = 0;
     for (let i = 0; i < bins.length; i++) sum += Math.min(bins[i], caps[i]);
-    return snowFill(H - (sum / bins.length) * 1.2 - 3, H + 3);
+    return snowFill(ctx, H - (sum / bins.length) * 1.2 - 3, H + 3);
   }
 
-  /* La nav est translucide : la neige qui défile derrière s'estompe pour que
-     les liens restent lisibles. */
-  function behindNav(s) {
+  /* La nav est translucide : la neige arrêtée derrière s'estompe pour que les
+     liens restent lisibles. Pas en plein défilement : sur un téléphone, elle
+     ressortirait pâle de la barre, le temps que le JavaScript la rattrape. */
+  function behindNav(s, dt) {
     const nav = surfaces.find((q) => q.el && q.el.matches(".nav"));
-    if (!nav || !s.el || s === nav) return 1;
-    return 0.25 + 0.75 * Math.max(0, Math.min(1, (s.y0 - nav.bottom) / 26));
+    let goal = 0;
+    if (nav && s !== nav && Math.abs(s.y0 - s.was) < 3 * dt) {
+      const away = Math.max(s.y0 - nav.bottom, nav.y0 - s.y0);
+      goal = 1 - Math.max(0, Math.min(1, away / 26));
+    }
+    s.was = s.y0;
+    s.veil += (goal - s.veil) * Math.min(1, 0.2 * dt);
+    return 1 - 0.75 * s.veil;
   }
 
   function drawPile(s) {
-    const b = s.bins, n = b.length;
+    const { g, bins: b } = s, n = b.length;
     let max = 0;
     for (let i = 0; i < n; i++) if (b[i] > max) max = b[i];
     if (max < 0.4) return;
@@ -630,31 +662,69 @@
       pts.push({ x, y: baseY(s, x) - b[i] });
     }
     pts.push({ x: s.right, y: baseY(s, s.right) - (s.el ? 0 : b[n - 1]) });
-    ctx.beginPath();
-    ctx.moveTo(pts[0].x, pts[0].y);
+    g.beginPath();
+    g.moveTo(pts[0].x, pts[0].y);
     for (let i = 1; i <= n; i++) {
       const p = pts[i], q = pts[i + 1];
-      ctx.quadraticCurveTo(p.x, p.y, (p.x + q.x) / 2, (p.y + q.y) / 2);
+      g.quadraticCurveTo(p.x, p.y, (p.x + q.x) / 2, (p.y + q.y) / 2);
     }
-    ctx.lineTo(pts[n + 1].x, pts[n + 1].y);
+    g.lineTo(pts[n + 1].x, pts[n + 1].y);
 
     /* base, de droite à gauche : elle épouse les coins arrondis de la carte */
-    const under = (x) => ctx.lineTo(x, baseY(s, x) + 1.2);
+    const under = (x) => g.lineTo(x, baseY(s, x) + 1.2);
     for (let x = s.right; x > s.edgeR - s.round; x -= 2) under(x);
     under(s.edgeR - s.round);
     for (let x = s.edgeL + s.round; x > s.left; x -= 2) under(x);
     under(s.left);
-    ctx.closePath();
+    g.closePath();
 
     if (s.el) {
       const a = baseY(s, s.edgeL + s.round), z = baseY(s, s.edgeR - s.round);
-      ctx.fillStyle = snowFill(Math.min(a, z) - max - 3, Math.max(a, z) + 4);
+      g.fillStyle = snowFill(g, Math.min(a, z) - max - 3, Math.max(a, z) + 4);
     } else {
-      ctx.fillStyle = groundFill();
+      g.fillStyle = groundFill();
     }
-    ctx.globalAlpha = s.alpha * behindNav(s);
-    ctx.fill();
-    ctx.globalAlpha = 1;
+    g.fill();
+  }
+
+  /* Pose le petit canvas sur l'arête de sa carte. Il n'est redessiné que si sa
+     neige, sa forme ou sa place dans la page a changé : pendant un défilement,
+     il n'y a rien à faire. Et toutes les 3 s au cas où, car un téléphone peut
+     vider les canvas d'une page laissée en arrière-plan. */
+  function paintPanel(s, now, dt) {
+    const { cv, g, layer, bins, shown } = s, dpr = Math.min(devicePixelRatio || 1, 3);
+    const wide = s.edgeR - s.edgeL, tilt = s.slope * wide;
+    const top = Math.min(s.y0, s.y0 + tilt), room = s.cap + 10;   // place pour la neige
+    const x = s.edgeL - layer.x, y = top - layer.y;
+    const w = Math.ceil((wide + 9) * dpr);
+    const h = Math.ceil((room + Math.abs(tilt) + s.round * 0.4 + 5) * dpr);
+
+    const fade = (s.alpha * behindNav(s, dt)).toFixed(2);
+    if (s.fade !== fade) cv.style.opacity = s.fade = fade;
+
+    const resized = Math.abs(cv.width - w) > 1 || Math.abs(cv.height - h) > 1;
+    const shift = Math.max(Math.abs(x - s.px), Math.abs(y - s.py), Math.abs(tilt - s.tilt));
+    let stale = resized || shift * dpr > 0.2 || now - s.at > 3000;
+    const slack = s.live ? 0.25 : 1;          // hors de l'écran, on est moins pressé
+    for (let i = 0; !stale && i < bins.length; i++) stale = Math.abs(bins[i] - shown[i]) > slack;
+    if (!stale) return;
+
+    s.px = x; s.py = y; s.tilt = tilt; s.at = now;
+    shown.set(bins);
+    if (resized) {
+      cv.width = w;
+      cv.height = h;
+      cv.style.width = w / dpr + "px";
+      cv.style.height = h / dpr + "px";
+    }
+    /* calé sur les pixels de l'écran, le canvas reste net ; la fraction de pixel
+       restante est rendue par le dessin */
+    const ox = Math.floor((x - 4) * dpr) / dpr, oy = Math.floor((y - room) * dpr) / dpr;
+    cv.style.transform = `translate(${ox}px, ${oy}px)`;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, cv.width, cv.height);
+    g.setTransform(dpr, 0, 0, dpr, (x - ox - s.edgeL) * dpr, (y - oy - top) * dpr);
+    drawPile(s);
   }
 
   /* Grain et ombre des boules : deux petites images, fabriquées à la première
@@ -931,6 +1001,11 @@
     windPhase += 0.0016 * dt;
     const wind = Math.sin(windPhase) * 0.75 + Math.sin(windPhase * 2.3) * 0.3;
 
+    for (const layer of [pageLayer, navLayer]) {
+      const r = layer.el.getBoundingClientRect();
+      layer.x = r.left;
+      layer.y = r.top + OY;
+    }
     for (const s of surfaces) {
       updateGeometry(s);
       grow(s, dt, now);                       // il neige aussi hors de l'écran
@@ -1014,9 +1089,9 @@
     moveDebris(dt);
 
     /* --- dessin --- */
+    for (const s of surfaces) if (s.el) paintPanel(s, now, dt);
     ctx.clearRect(0, 0, W, H);
-    for (const s of surfaces) if (s.el && s.live) drawPile(s);
-    drawPile(ground);                         // au premier plan, devant les cartes
+    drawPile(ground);
     for (const b of balls) if (b.resting && !b.base) drawStack(b);
     for (const b of balls) if (!b.resting) drawBall(b);
     drawDebris();
