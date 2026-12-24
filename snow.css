@@ -1,4 +1,4 @@
-/* ============ NEIGE DE DÉCEMBRE ============ */
+/* ============ NEIGE D'HIVER ============ */
 #snow-canvas {
   position: fixed;
   inset: 0;
@@ -39,33 +39,6 @@
 /* la couche au sol ne doit pas masquer le pied de page */
 .snowing .footer { padding-bottom: 76px; }
 
-#snow-toast {
-  position: fixed;
-  left: 50%;
-  bottom: 104px;
-  z-index: 130;
-  max-width: min(86vw, 480px);
-  padding: 0.55rem 1.05rem;
-  text-align: center;
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-  color: var(--text);
-  background: var(--glass-bg-strong);
-  border: 1px solid var(--glass-border);
-  border-radius: 999px;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  opacity: 0;
-  transform: translate(-50%, 14px);
-  pointer-events: none;
-  transition: opacity 0.45s ease, transform 0.45s ease;
-}
-#snow-toast.show {
-  opacity: 1;
-  transform: translate(-50%, 0);
-}
-
 @media (max-width: 760px) {
   #snow-toggle { right: 12px; bottom: 12px; width: 36px; height: 36px; }
-  #snow-toast { bottom: 76px; }
 }
