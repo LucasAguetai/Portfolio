@@ -1,7 +1,8 @@
 /* ============================================================
-   NEIGE DE DÉCEMBRE — flocons, accumulation & bonhomme de neige
+   NEIGE D'HIVER — flocons, accumulation & bonhomme de neige
    ------------------------------------------------------------
-   · Ne s'active qu'en décembre (?snow=1 pour forcer, ?snow=0 pour couper)
+   · Active du 1er décembre au 14 janvier (?snow=1 pour forcer, ?snow=0 pour
+     couper)
    · Les flocons tombent, dérivent au vent et esquivent la souris
    · La neige s'accumule sur le terminal, la nav, le sol et les cartes les
      plus hautes de chaque partie
@@ -17,33 +18,19 @@
   const qs = new URLSearchParams(location.search);
   const force = qs.get("snow");
   if (force === "0") return;
-  if (force !== "1" && new Date().getMonth() !== 11) return;
+  const today = new Date();                 // date de l'appareil du visiteur
+  const season = today.getMonth() === 11 || (today.getMonth() === 0 && today.getDate() <= 14);
+  if (force !== "1" && !season) return;
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
   const STORE = "snow-off";
   const FINE = matchMedia("(pointer: fine)").matches;
 
-  const TXT = {
-    fr: {
-      on: "Couper la neige",
-      off: "Remettre la neige",
-      hint: "Attrape un tas de neige et roule une boule ❄",
-      stack: "Empile des boules de plus en plus petites ⛄",
-      snowman: "⛄ Bonhomme de neige\u00a0!",
-      high: "Lâchée de trop haut, la boule s'est cassée\u00a0!",
-      heavy: "Trop grosse pour celle du dessous\u00a0: tout s'écroule\u00a0!",
-    },
-    en: {
-      on: "Turn the snow off",
-      off: "Turn the snow back on",
-      hint: "Grab a pile of snow and roll a snowball ❄",
-      stack: "Stack smaller and smaller balls ⛄",
-      snowman: "⛄ Snowman complete!",
-      high: "Dropped from too high: the snowball broke!",
-      heavy: "Too big for the one below: it all collapsed!",
-    },
+  /* libellé du bouton ❄ : [neige coupée, neige active] */
+  const LABEL = {
+    fr: ["Remettre la neige", "Couper la neige"],
+    en: ["Turn the snow back on", "Turn the snow off"],
   };
-  const t = (k) => TXT[document.documentElement.lang === "en" ? "en" : "fr"][k];
 
   /* ---------------- DOM ---------------- */
   const canvas = document.createElement("canvas");
@@ -51,24 +38,6 @@
   canvas.setAttribute("aria-hidden", "true");
   document.body.appendChild(canvas);
   const ctx = canvas.getContext("2d");
-
-  const toast = document.createElement("div");
-  toast.id = "snow-toast";
-  toast.setAttribute("role", "status");
-  document.body.appendChild(toast);
-  let toastTimer = 0;
-  function say(msg) {
-    toast.textContent = msg;
-    toast.classList.add("show");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toast.classList.remove("show"), 4500);
-  }
-  const said = {};                          // chaque message ne s'affiche qu'une fois
-  function sayOnce(k) {
-    if (said[k]) return;
-    said[k] = true;
-    say(t(k));
-  }
 
   const btn = document.createElement("button");
   btn.id = "snow-toggle";
@@ -79,7 +48,7 @@
   let enabled = localStorage.getItem(STORE) !== "1";
   function syncBtn() {
     btn.classList.toggle("off", !enabled);
-    btn.title = enabled ? t("on") : t("off");
+    btn.title = LABEL[document.documentElement.lang === "en" ? "en" : "fr"][enabled ? 1 : 0];
     btn.setAttribute("aria-label", btn.title);
     canvas.style.display = enabled ? "" : "none";
     document.documentElement.classList.toggle("snowing", enabled);
@@ -108,9 +77,10 @@
   }
 
   /* ---------------- Surfaces d'accumulation ----------------
-     Chaque surface est un champ de hauteurs : des « bacs » de BIN px
+     Chaque surface est un champ de hauteurs : des « bacs » d'environ BIN px
      qui mémorisent l'épaisseur de neige au-dessus d'une ligne d'appui.
-     La ligne peut être inclinée (le terminal est légèrement pivoté). */
+     La ligne suit l'arête de la carte : inclinée pour le terminal, et courbe
+     dans les coins arrondis. */
   const BIN = 5;
   const FIXED = [
     { sel: "#terminal", cap: 26 },
@@ -124,7 +94,9 @@
     return {
       el, cap, rate, settle,
       bins: new Float32Array(1), caps: new Float32Array(1), seed: Math.random() * 6.2832,
-      left: 0, right: 0, y0: 0, slope: 0, bottom: 0, alpha: 1, live: false, ready: false,
+      edgeL: 0, edgeR: 0, y0: 0, slope: 0, round: 0,   // arête et rayon des coins
+      left: 0, right: 0, bw: BIN,                      // zone enneigée, largeur d'un bac
+      bottom: 0, alpha: 1, live: false, ready: false,
     };
   }
   const ground = makeSurface(null, 46, 0.022, 0.0002);
@@ -181,44 +153,36 @@
     const cs = getComputedStyle(el);
     const w = el.offsetWidth, h = el.offsetHeight;
     const alpha = parseFloat(cs.opacity);   // cartes qui apparaissent en fondu
-    /* un bord très arrondi (nav en pilule) ne porte pas la neige sur toute
-       sa largeur : on rentre un peu, sans jamais dépasser le raisonnable */
-    const radius = parseFloat(cs.borderTopLeftRadius) || 0;
-    const inset = Math.min(radius, (h || r.height) / 2, r.width * 0.12) * 0.7;
-    let left = r.left, right = r.right, y0 = r.top, slope = 0;
+    let edgeL = r.left, edgeR = r.right, y0 = r.top, slope = 0;
 
     const tr = cs.transform;
     if (tr && tr !== "none" && w && h && typeof DOMMatrix === "function") {
       try {
         const m = new DOMMatrix(tr);
-        const cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
-        const raw = (x, y) => {
-          const q = m.transformPoint(new DOMPoint(x, y, 0, 1));
-          const k = q.w || 1;
-          return { x: q.x / k, y: q.y / k };
-        };
-        /* on se repère sur le centre transformé : toute translation déjà
-           contenue dans getBoundingClientRect() s'annule ainsi */
-        const o = raw(0, 0);
-        const map = (x, y) => {
-          const q = raw(x, y);
-          return { x: cx + q.x - o.x, y: cy + q.y - o.y };
-        };
-        const a = map(-w / 2, -h / 2), b = map(w / 2, -h / 2);
-        if (isFinite(a.x) && isFinite(b.x) && isFinite(a.y) && isFinite(b.y) &&
-            Math.abs(b.x - a.x) > 1) {
+        const [ox, oy] = cs.transformOrigin.split(" ").map(parseFloat);
+        const [a, b, c, d] = [[0, 0], [w, 0], [0, h], [w, h]].map(([x, y]) => {
+          const q = m.transformPoint(new DOMPoint(x - ox, y - oy, 0, 1));
+          return { x: q.x / (q.w || 1), y: q.y / (q.w || 1) };
+        });
+        /* les quatre coins projetés sont recalés sur la boîte affichée : exact
+           même en perspective, où son centre n'est pas celui de la carte */
+        const dx = r.left - Math.min(a.x, b.x, c.x, d.x);
+        const dy = r.top - Math.min(a.y, b.y, c.y, d.y);
+        if (isFinite(dx) && isFinite(dy) && Math.abs(b.x - a.x) > 1) {
           slope = (b.y - a.y) / (b.x - a.x);
-          left = Math.min(a.x, b.x);
-          right = Math.max(a.x, b.x);
-          y0 = a.x <= b.x ? a.y : b.y;
+          edgeL = dx + Math.min(a.x, b.x);
+          edgeR = dx + Math.max(a.x, b.x);
+          y0 = dy + (a.x <= b.x ? a.y : b.y);
         }
       } catch (_) { /* transform exotique : on garde la boîte englobante */ }
     }
+    /* La neige suit l'arrondi du coin, et s'arrête là où la pente devient trop
+       raide pour la retenir. */
+    const round = Math.min(parseFloat(cs.borderTopLeftRadius) || 0, h / 2, w / 2);
     return {
-      left: left + inset,
-      right: right - inset,
-      y0: y0 + inset * slope,
-      slope,
+      edgeL, edgeR, y0, slope, round,
+      left: edgeL + round * 0.2,
+      right: edgeR - round * 0.2,
       bottom: r.bottom,
       alpha,
       live: alpha > 0.02 && r.width > 0 && r.bottom > 0 && r.top < H + 40,
@@ -231,18 +195,19 @@
     s.caps = new Float32Array(n);
     for (let i = 0; i < n; i++) {
       const wave = 0.8 + 0.13 * Math.sin(i * 0.13 + s.seed) + 0.07 * Math.sin(i * 0.37 + s.seed * 2);
-      const edge = s.el ? Math.sqrt(Math.min(1, (Math.min(i, n - 1 - i) + 0.5) / 9)) : 1;
+      const edge = s.el ? Math.pow(Math.min(1, (Math.min(i, n - 1 - i) + 0.5) / 10), 0.7) : 1;
       s.caps[i] = s.cap * wave * edge;
     }
   }
 
   function updateGeometry(s) {
     if (!s.el) {
-      s.left = 0; s.right = W; s.y0 = H + 1; s.slope = 0; s.bottom = H + 1; s.live = true;
+      s.edgeL = s.left = 0; s.edgeR = s.right = W; s.y0 = s.bottom = H + 1; s.live = true;
     } else {
       Object.assign(s, topEdge(s.el));
     }
     const n = Math.max(1, Math.ceil((s.right - s.left) / BIN));
+    s.bw = Math.max(0.1, (s.right - s.left) / n);
     if (s.bins.length !== n) {
       const old = s.bins;
       s.bins = new Float32Array(n);
@@ -257,20 +222,25 @@
     }
   }
 
-  const baseY = (s, x) => s.y0 + (x - s.left) * s.slope;
+  function baseY(s, x) {
+    const d = s.round - Math.min(x - s.edgeL, s.edgeR - x);   // > 0 dans un coin
+    const drop = d > 0 ? s.round - Math.sqrt(Math.max(0, s.round * s.round - d * d)) : 0;
+    return s.y0 + (x - s.edgeL) * s.slope + drop;
+  }
+  const binAt = (s, x) => Math.floor((x - s.left) / s.bw);
 
   function heightAt(s, x, field = s.bins) {
-    const i = Math.floor((x - s.left) / BIN);
+    const i = binAt(s, x);
     return i < 0 || i >= field.length ? 0 : field[i];
   }
   function isFull(s, x) {
-    const i = Math.floor((x - s.left) / BIN);
+    const i = binAt(s, x);
     return i >= 0 && i < s.bins.length && s.bins[i] >= s.caps[i] - 0.05;
   }
   const topY = (s, x) => baseY(s, x) - heightAt(s, x);
 
   function addSnow(s, x, amount) {
-    const i = Math.floor((x - s.left) / BIN);
+    const i = binAt(s, x);
     if (i < 0 || i >= s.bins.length) return;
     s.bins[i] += amount * 0.6;
     if (i > 0) s.bins[i - 1] += amount * 0.2;
@@ -280,9 +250,9 @@
   /* Verse une quantité de neige (en px²) sur une largeur donnée. */
   function pour(s, x, half, area) {
     const last = s.bins.length - 1;
-    const bin = (v) => Math.max(0, Math.min(last, Math.floor((v - s.left) / BIN)));
+    const bin = (v) => Math.max(0, Math.min(last, binAt(s, v)));
     const i0 = bin(x - half), i1 = bin(x + half);
-    for (let i = i0; i <= i1; i++) s.bins[i] += area / BIN / (i1 - i0 + 1);
+    for (let i = i0; i <= i1; i++) s.bins[i] += area / s.bw / (i1 - i0 + 1);
   }
 
   /* Couche régulière : la vraie épaisseur vient de là, les flocons qui se
@@ -372,9 +342,19 @@
     return null;
   }
 
-  function hold(x, y, r) {
+  const makeBall = (x, y, r) => ({
+    x, y, r, vx: 0, vy: 0,
+    resting: false, base: null, above: null,
+    peak: y,                                // point le plus haut de la chute
+    tx: x, gh: 0, seat: 0,                  // posée : x visé, hauteur du sol, enfoncement
+    seed: Math.random() * 6.2832, rot: 0,   // forme et grain, qui tournent en roulant
+    look: { x: 0, y: 0 },                   // direction du regard
+  });
+
+  function hold(b) {
     ptr.down = true;
-    rolling = { x, y, r, vol: Math.PI * r * r };
+    b.vol = Math.PI * b.r * b.r;
+    rolling = b;
     canvas.classList.add("holding");        // la boule tenue passe devant la nav
   }
 
@@ -382,16 +362,13 @@
     if (!enabled || !FINE || e.button !== 0 || rolling) return;
     if (e.target.closest && e.target.closest("a, button, input, textarea")) return;
     const grabbed = ballUnder(e.clientX, e.clientY);
+    if (!grabbed && !pileUnder(e.clientX, e.clientY)) return;
+    e.preventDefault();
     if (grabbed) {
-      e.preventDefault();
       if (grabbed.base) grabbed.base.above = null;
       balls.splice(balls.indexOf(grabbed), 1);
-      hold(grabbed.x, grabbed.y, grabbed.r);
-      return;
     }
-    if (!pileUnder(e.clientX, e.clientY)) return;
-    e.preventDefault();
-    hold(e.clientX, e.clientY, 7);
+    hold(grabbed || makeBall(e.clientX, e.clientY, 7));
   });
 
   /* pas de sélection de texte pendant qu'on roule une boule */
@@ -401,16 +378,16 @@
   function release() {
     ptr.down = false;
     if (!rolling) return;
-    balls.push({
-      x: rolling.x, y: rolling.y, r: rolling.r,
-      vx: Math.max(-13, Math.min(13, ptr.vx * 0.4)),
-      vy: Math.min(6, ptr.vy * 0.3),
-      resting: false, base: null, above: null,
-      peak: rolling.y,                      // point le plus haut de la chute
-      tx: 0, gh: 0,                         // une fois posée : x visé, hauteur du sol
-    });
+    const b = rolling;
     rolling = null;
     canvas.classList.remove("holding");
+    b.vx = Math.max(-13, Math.min(13, ptr.vx * 0.4));
+    b.vy = Math.min(6, ptr.vy * 0.3);
+    b.peak = b.y;
+    b.resting = false;
+    b.base = null;
+    b.seat = 0;
+    balls.push(b);
     while (balls.length > 12) {
       const i = balls.findIndex((b) => !b.base && !b.above);
       if (i < 0) break;                       // on ne casse jamais un bonhomme
@@ -436,13 +413,13 @@
       if (!s.live) continue;
       const base = baseY(s, ball.x);
       if (ball.y + ball.r < base - heightAt(s, ball.x) - 12 || ball.y - ball.r > base + 28) continue;
-      const i0 = Math.max(0, Math.floor((ball.x - ball.r - s.left) / BIN));
-      const i1 = Math.min(s.bins.length - 1, Math.ceil((ball.x + ball.r - s.left) / BIN));
+      const i0 = Math.max(0, binAt(s, ball.x - ball.r));
+      const i1 = Math.min(s.bins.length - 1, binAt(s, ball.x + ball.r) + 1);
       for (let i = i0; i <= i1; i++) {
         const take = Math.min(s.bins[i], bite);
         if (take <= 0) continue;
         s.bins[i] -= take;
-        ball.vol += take * BIN * 0.6;
+        ball.vol += take * s.bw * 0.6;
       }
     }
     ball.r = Math.min(74, Math.sqrt(ball.vol / Math.PI));
@@ -472,10 +449,8 @@
       if (on.base) on.base.above = null;
       shatter(on);
       shatter(b);
-      sayOnce("heavy");
     } else if (sup.y - b.peak > maxDrop()) {  // tombée de trop haut
       shatter(b);
-      if (b.r > 12) sayOnce("high");
     } else if (b.vy > 3.4 && !on) {           // petit rebond
       b.y = b.peak = sup.y;
       b.vy *= -0.25;
@@ -491,7 +466,6 @@
     if (on) {
       b.base = on;
       on.above = b;
-      if (depthOf(b) >= 3) sayOnce("snowman");
       return;
     }
     b.gh = heightAt(ground, b.x);
@@ -506,27 +480,46 @@
       if (o.tx + side * gap < b.r || o.tx + side * gap > W - b.r) side = -side;
       b.tx = o.tx + side * gap;
     }
-    if (!said.snowman) sayOnce("stack");
   }
 
-  /* Les boules posées suivent le sol, et celles du dessus suivent leur base. */
+  /* Les boules posées suivent le sol, et celles du dessus suivent leur base.
+     Elles s'enfoncent un peu, dans la neige comme l'une dans l'autre. */
   function restack(dt) {
     const k = Math.min(1, 0.28 * dt);
     for (const b of balls) {
       if (!b.resting || b.base) continue;
       b.tx = Math.max(b.r, Math.min(W - b.r, b.tx));
-      b.x += (b.tx - b.x) * k;
+      const step = (b.tx - b.x) * k;
+      b.x += step;
+      b.rot += step / b.r;
       /* la couche normale soulève doucement la boule ; un tas qui se forme
          contre elle ne la fait pas monter */
       const h = heightAt(ground, b.x), usual = Math.min(h, heightAt(ground, b.x, ground.caps));
       if (h < b.gh) b.gh = Math.max(h, b.gh - 4 * dt);
       else if (usual > b.gh) b.gh = Math.min(usual, b.gh + 0.06 * dt);
-      b.y += (H - b.gh - b.r - b.y) * k;
-      for (let low = b, up = b.above; up; low = up, up = up.above) {
-        up.x += (low.x - up.x) * k;
-        up.y += (low.y - low.r - up.r * 0.84 - up.y) * k;
+      b.seat += (1 - b.seat) * Math.min(1, 0.12 * dt);
+      b.y += (H - b.gh - b.r * (1 - 0.16 * b.seat) - b.y) * k;
+      let top = b;
+      for (; top.above; top = top.above) {
+        const up = top.above;
+        up.x += (top.x - up.x) * k;
+        up.y += (top.y - top.r - up.r * 0.6 - up.y) * k;
       }
+      if (top !== b) aim(top, dt);
     }
+  }
+
+  /* Le bonhomme suit la souris du regard. Sans souris, il regarde de côté. */
+  function aim(b, dt) {
+    let x = -0.24, y = 0.02;
+    if (ptr.inside) {
+      const dx = ptr.x - b.x, dy = ptr.y - b.y, near = Math.hypot(dx, dy) + 90;
+      x = 0.6 * dx / near;
+      y = 0.42 * dy / near;
+    }
+    const ease = 1 - Math.exp(-0.11 * dt);
+    b.look.x += (x - b.look.x) * ease;
+    b.look.y += (y - b.look.y) * ease;
   }
 
   /* ---------------- Casse ----------------
@@ -587,7 +580,26 @@
     ctx.clearRect(0, 0, W, H);
   }
 
-  /* ---------------- Rendu ---------------- */
+  /* ---------------- Rendu ----------------
+     Une neige mate, ombrée à la craie du côté droit. */
+  const WHITE = "#f0f4f9";
+
+  function snowFill(hi, lo) {
+    const g = ctx.createLinearGradient(0, hi, 0, lo);
+    g.addColorStop(0, "#f7f9fc");
+    g.addColorStop(0.5, "#e6edf6");
+    g.addColorStop(1, "#b9cae0");
+    return g;
+  }
+  /* Au sol, le dégradé suit l'épaisseur moyenne de la couche, tas exclus :
+     sinon toute la neige changerait de teinte dès qu'un tas se forme. */
+  function groundFill() {
+    const { bins, caps } = ground;
+    let sum = 0;
+    for (let i = 0; i < bins.length; i++) sum += Math.min(bins[i], caps[i]);
+    return snowFill(H - (sum / bins.length) * 1.2 - 3, H + 3);
+  }
+
   /* La nav est translucide : la neige qui défile derrière s'estompe pour que
      les liens restent lisibles. */
   function behindNav(s) {
@@ -602,132 +614,272 @@
     for (let i = 0; i < n; i++) if (b[i] > max) max = b[i];
     if (max < 0.4) return;
 
-    /* contour : un point par bac, plus deux points de fuite aux extrémités
-       pour que le tas s'affine au lieu de se couper net */
-    const pts = [];
-    if (s.el) pts.push({ x: s.left - 5, y: baseY(s, s.left - 5) });
-    else pts.push({ x: s.left, y: baseY(s, s.left) - b[0] });
+    /* contour du haut, de gauche à droite ; sur une carte, la neige s'affine
+       jusqu'à rien aux deux bouts */
+    const pts = [{ x: s.left, y: baseY(s, s.left) - (s.el ? 0 : b[0]) }];
     for (let i = 0; i < n; i++) {
-      const x = s.left + (i + 0.5) * BIN;
+      const x = s.left + (i + 0.5) * s.bw;
       pts.push({ x, y: baseY(s, x) - b[i] });
     }
-    if (s.el) pts.push({ x: s.right + 5, y: baseY(s, s.right + 5) });
-    else pts.push({ x: s.right, y: baseY(s, s.right) - b[n - 1] });
-
-    const first = pts[0], lastP = pts[pts.length - 1];
-    const bl = baseY(s, first.x), br = baseY(s, lastP.x);
+    pts.push({ x: s.right, y: baseY(s, s.right) - (s.el ? 0 : b[n - 1]) });
     ctx.beginPath();
-    ctx.moveTo(first.x, bl + 1.5);
-    ctx.lineTo(first.x, first.y);
-    for (let i = 0; i < pts.length - 1; i++) {
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i <= n; i++) {
       const p = pts[i], q = pts[i + 1];
       ctx.quadraticCurveTo(p.x, p.y, (p.x + q.x) / 2, (p.y + q.y) / 2);
     }
-    ctx.lineTo(lastP.x, lastP.y);
-    ctx.lineTo(lastP.x, br + 1.5);
+    ctx.lineTo(pts[n + 1].x, pts[n + 1].y);
+
+    /* base, de droite à gauche : elle épouse les coins arrondis de la carte */
+    const under = (x) => ctx.lineTo(x, baseY(s, x) + 1.2);
+    for (let x = s.right; x > s.edgeR - s.round; x -= 2) under(x);
+    under(s.edgeR - s.round);
+    for (let x = s.edgeL + s.round; x > s.left; x -= 2) under(x);
+    under(s.left);
     ctx.closePath();
 
-    /* au sol, le dégradé reste calé sur la couche normale : sinon toute la
-       neige changerait de teinte dès qu'un tas se forme */
-    const hi = Math.min(bl, br) - (s.el ? max : s.cap) - 4, lo = Math.max(bl, br) + 2;
-    const g = ctx.createLinearGradient(0, hi, 0, lo);
-    g.addColorStop(0, "rgba(255,255,255,0.97)");
-    g.addColorStop(0.5, "rgba(234,245,255,0.93)");
-    g.addColorStop(1, "rgba(183,210,243,0.82)");
+    if (s.el) {
+      const a = baseY(s, s.edgeL + s.round), z = baseY(s, s.edgeR - s.round);
+      ctx.fillStyle = snowFill(Math.min(a, z) - max - 3, Math.max(a, z) + 4);
+    } else {
+      ctx.fillStyle = groundFill();
+    }
     ctx.globalAlpha = s.alpha * behindNav(s);
-    ctx.fillStyle = g;
     ctx.fill();
     ctx.globalAlpha = 1;
   }
 
-  function drawBall(b) {
-    const g = ctx.createRadialGradient(
-      b.x - b.r * 0.35, b.y - b.r * 0.4, b.r * 0.08,
-      b.x, b.y, b.r
-    );
-    g.addColorStop(0, "#ffffff");
-    g.addColorStop(0.62, "#f1f7ff");
-    g.addColorStop(1, "#c2d6ee");
-    ctx.beginPath();
-    ctx.arc(b.x, b.y, b.r, 0, 6.2832);
-    ctx.fillStyle = g;
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,0.5)";
-    ctx.lineWidth = 1;
-    ctx.stroke();
+  /* Grain et ombre des boules : deux petites images, fabriquées à la première
+     boule puis réutilisées. */
+  const RAND = Array.from({ length: 1024 }, Math.random);
+  function noise(x, y) {
+    const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
+    const at = (a, b) => RAND[(a * 57 + b * 131) & 1023];
+    const mix = (a, b, k) => a + (b - a) * k * k * (3 - 2 * k);
+    return mix(mix(at(xi, yi), at(xi + 1, yi), fx), mix(at(xi, yi + 1), at(xi + 1, yi + 1), fx), fy);
+  }
+  function sprite(alpha) {
+    const N = 224, c = document.createElement("canvas");
+    c.width = c.height = N;
+    const g = c.getContext("2d"), img = g.createImageData(N, N);
+    for (let i = 0; i < N * N; i++) {
+      const u = ((i % N) / N) * 2 - 1, v = (Math.floor(i / N) / N) * 2 - 1;
+      img.data.set([112, 128, 158, 255 * alpha(u, v)], i * 4);
+    }
+    g.putImageData(img, 0, 0);
+    return c;
+  }
+  let art = null;
+  function chalk() {
+    return art || (art = {
+      grain: sprite((u, v) => 0.075 * noise(u * 9, v * 9) * noise(u * 52, v * 52)),
+      shade: sprite((u, v) => {
+        const rough = noise(u * 14, v * 14) * 0.5 + noise(u * 58, v * 58) * 0.5 - 0.5;
+        const k = Math.max(0, Math.min(1, (u * 0.92 + v * 0.3 + rough * 0.42 - 0.3) / 0.75));
+        return 0.27 * k * k * (3 - 2 * k);
+      }),
+    });
   }
 
-  function drawFeatures(b) {
-    const d = depthOf(b), r = b.r;
-    if (d < 2) return;
+  /* Rayon du contour dans une direction : irrégulier, comme modelé à la main. */
+  function rim(b, a) {
+    const k = a - b.rot;
+    return b.r * (1.005 + 0.026 * Math.sin(2 * k + b.seed) +
+      0.018 * Math.sin(3 * k + b.seed * 2.3) + 0.008 * Math.sin(5 * k + b.seed * 4.1));
+  }
 
-    if (!b.above) {
-      /* tête : yeux, carotte, sourire */
-      ctx.fillStyle = "#1b2230";
-      ctx.beginPath(); ctx.arc(b.x - r * 0.33, b.y - r * 0.24, Math.max(1.4, r * 0.1), 0, 6.2832); ctx.fill();
-      ctx.beginPath(); ctx.arc(b.x + r * 0.33, b.y - r * 0.24, Math.max(1.4, r * 0.1), 0, 6.2832); ctx.fill();
+  function ballPath(b) {
+    const N = 36, p = [];
+    for (let i = 0; i < N; i++) {
+      const a = (i / N) * 6.2832, r = rim(b, a);
+      p.push([b.x + Math.cos(a) * r, b.y + Math.sin(a) * r]);
+    }
+    ctx.beginPath();
+    ctx.moveTo((p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2);
+    for (let i = 1; i <= N; i++) {
+      const [x, y] = p[i % N], [nx, ny] = p[(i + 1) % N];
+      ctx.quadraticCurveTo(x, y, (x + nx) / 2, (y + ny) / 2);
+    }
+    ctx.closePath();
+    if (b.above) neckPath(b, b.above);
+  }
 
+  /* Entre deux boules empilées, la neige comble le creux du cou : de chaque
+     côté, un arc tangent aux deux contours. Il se forme à mesure que la boule
+     du dessus s'enfonce. */
+  function neckPath(low, up) {
+    const d = Math.hypot(up.x - low.x, up.y - low.y) || 1;
+    const axis = Math.atan2(up.y - low.y, up.x - low.x);
+    const f = up.r * 0.45 * Math.max(0, Math.min(1, (low.r + up.r - d) / (up.r * 0.4)));
+    const side = (sign) => {
+      let r1 = low.r, r2 = up.r, x, y, t, u;
+      for (let pass = 0; pass < 5; pass++) {  // affine avec les rayons réels
+        const a1 = r1 + f, a2 = r2 + f;
+        t = axis + sign * Math.acos(Math.max(-1, Math.min(1, (a1 * a1 - a2 * a2 + d * d) / (2 * d * a1))));
+        x = low.x + Math.cos(t) * a1;
+        y = low.y + Math.sin(t) * a1;
+        u = Math.atan2(y - up.y, x - up.x);
+        r1 = rim(low, t) * 0.99;            // un rien en dedans : pas de bavure
+        r2 = rim(up, u) * 0.99;
+      }
+      return { x, y, t: t + Math.PI, u: u + Math.PI };
+    };
+    const L = side(-1), R = side(1);
+    ctx.moveTo(L.x + Math.cos(L.t) * f, L.y + Math.sin(L.t) * f);
+    ctx.arc(L.x, L.y, f, L.t, L.u, true);
+    ctx.arc(R.x, R.y, f, R.u, R.t, true);
+    ctx.closePath();
+  }
+
+  function drawBall(b) {
+    const { x, y, r, above } = b, { grain, shade } = chalk(), R = r * 1.06;
+    ctx.save();
+    ballPath(b);
+    ctx.fillStyle = WHITE;
+    ctx.fill();
+    ctx.clip();
+    ctx.drawImage(shade, x - R, y - R, R * 2, R * 2);
+    if (above) {                              // ombre de la boule du dessus
+      const cx = above.x + above.r * 0.06, cy = above.y + above.r * 0.15;
+      const g = ctx.createRadialGradient(cx, cy, above.r * 0.75, cx, cy, above.r * 1.12);
+      g.addColorStop(0, "rgba(112,128,158,0.42)");
+      g.addColorStop(1, "rgba(112,128,158,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(x - R, y - R, R * 2, R * 2);
+    }
+    ctx.translate(x, y);
+    ctx.rotate(b.rot);
+    ctx.drawImage(grain, -R, -R, R * 2, R * 2);
+    ctx.restore();
+  }
+
+  /* Bras en brindilles. */
+  function drawArms(b) {
+    ctx.strokeStyle = "#735d4d";
+    ctx.lineCap = "round";
+    for (const side of [-1, 1]) {
+      const at = (u, v) => [b.x + side * u * b.r, b.y + v * b.r];
+      ctx.lineWidth = Math.max(1.4, b.r * 0.075);
       ctx.beginPath();
-      ctx.moveTo(b.x, b.y - r * 0.04);
-      ctx.lineTo(b.x + r * 1.0, b.y + r * 0.08);
-      ctx.lineTo(b.x, b.y + r * 0.22);
-      ctx.closePath();
-      ctx.fillStyle = "#f59549";
+      ctx.moveTo(...at(0.76, -0.1));
+      ctx.quadraticCurveTo(...at(1.02, -0.2), ...at(1.2, -0.42));
+      ctx.stroke();
+      ctx.lineWidth = Math.max(1.1, b.r * 0.058);
+      ctx.beginPath();
+      ctx.moveTo(...at(1.09, -0.28));
+      ctx.lineTo(...at(1.36, side > 0 ? -0.42 : -0.38));
+      ctx.moveTo(...at(1.2, -0.42));
+      ctx.lineTo(...at(1.3, -0.6));
+      ctx.moveTo(...at(1.16, -0.36));
+      ctx.lineTo(...at(1.12, side > 0 ? -0.58 : -0.62));
+      ctx.stroke();
+    }
+    ctx.lineCap = "butt";
+  }
+
+  /* Écharpe nouée au cou, là où les deux boules se croisent. */
+  function drawScarf(low, head) {
+    const r = head.r, d = Math.max(1, low.y - head.y), half = r * 0.86;
+    const x = (low.x + head.x) / 2;
+    const y = low.y - (low.r * low.r - r * r + d * d) / (2 * d) + r * 0.08;
+    const t = r * 0.17, sag = r * 0.13;       // demi-épaisseur, courbure
+    ctx.lineJoin = "round";
+    ctx.lineWidth = r * 0.09;
+
+    ctx.fillStyle = ctx.strokeStyle = "#c4593c";              // pan qui retombe
+    ctx.beginPath();
+    ctx.moveTo(x + half * 0.16, y);
+    ctx.lineTo(x + half * 0.16 + r * 0.46, y);
+    ctx.lineTo(x + half * 0.3 + r * 0.46, y + r * 1.02);
+    ctx.lineTo(x + half * 0.3 + r * 0.02, y + r * 1.1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = ctx.strokeStyle = "#df7550";              // tour de cou
+    ctx.beginPath();
+    ctx.moveTo(x - half, y - t - sag * 0.4);
+    ctx.quadraticCurveTo(x, y - t + sag * 1.6, x + half, y - t - sag * 0.4);
+    ctx.lineTo(x + half * 1.02, y + t - sag * 0.4);
+    ctx.quadraticCurveTo(x, y + t + sag * 1.8, x - half * 1.02, y + t - sag * 0.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.lineJoin = "miter";
+  }
+
+  /* Visage plaqué sur une sphère : yeux et carotte glissent avec le regard. */
+  function drawFace(b) {
+    const { x, y, r, look } = b;
+    const on = (lon, lat) => [x + Math.sin(lon + look.x) * r * 0.98, y + Math.sin(lat + look.y) * r * 0.98];
+    ctx.fillStyle = "#2d3139";
+    for (const side of [-0.33, 0.33]) {
+      const [ex, ey] = on(side, -0.22);
+      ctx.beginPath();
+      ctx.ellipse(ex, ey, r * 0.1 * Math.cos(side + look.x), r * 0.105, 0, 0, 6.2832);
       ctx.fill();
-
-      ctx.beginPath();
-      ctx.arc(b.x, b.y + r * 0.2, r * 0.46, 0.55, Math.PI - 0.55);
-      ctx.strokeStyle = "#1b2230";
-      ctx.lineWidth = Math.max(1.2, r * 0.08);
-      ctx.stroke();
-
-      if (d >= 3) {                           /* chapeau */
-        ctx.fillStyle = "#3b455c";
-        ctx.fillRect(b.x - r * 0.98, b.y - r * 1.0, r * 1.96, r * 0.16);
-        ctx.fillRect(b.x - r * 0.56, b.y - r * 1.72, r * 1.12, r * 0.78);
-        ctx.fillStyle = "#22d3ee";
-        ctx.fillRect(b.x - r * 0.56, b.y - r * 1.1, r * 1.12, r * 0.14);
-      }
     }
+    const turn = Math.hypot(look.x, look.y) || 1e-6, k = Math.min(1, turn / 0.2);
+    const ux = (look.x / turn) * k, uy = (look.y / turn) * k;
+    const [cx, cy] = on(0, 0.13);
+    const nx = cx - ux * r * 0.1, ny = cy - uy * r * 0.04;    // base de la carotte
+    const tx = nx + ux * r * 0.52, ty = ny + uy * r * 0.32;   // sa pointe
+    const a = Math.atan2(ty - ny, tx - nx), w = r * 0.115;
+    ctx.fillStyle = "#e27a4e";
+    ctx.beginPath();
+    ctx.arc(nx, ny, w, 0, 6.2832);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(nx + Math.sin(a) * w, ny - Math.cos(a) * w);
+    ctx.arc(tx, ty, w * 0.42, a - 1.5708, a + 1.5708);
+    ctx.lineTo(nx - Math.sin(a) * w, ny + Math.cos(a) * w);
+    ctx.closePath();
+    ctx.fill();
+  }
 
-    if (d === 2 && b.above) {
-      /* tronc : bras, boutons, écharpe */
-      ctx.strokeStyle = "#8a5a33";
-      ctx.lineWidth = Math.max(1.4, r * 0.09);
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(b.x - r * 0.78, b.y - r * 0.12);
-      ctx.lineTo(b.x - r * 1.72, b.y - r * 0.62);
-      ctx.moveTo(b.x - r * 1.34, b.y - r * 0.4);
-      ctx.lineTo(b.x - r * 1.48, b.y - r * 0.92);
-      ctx.moveTo(b.x + r * 0.78, b.y - r * 0.12);
-      ctx.lineTo(b.x + r * 1.72, b.y - r * 0.62);
-      ctx.moveTo(b.x + r * 1.34, b.y - r * 0.4);
-      ctx.lineTo(b.x + r * 1.48, b.y - r * 0.92);
-      ctx.stroke();
-      ctx.lineCap = "butt";
-
-      ctx.fillStyle = "#1b2230";
-      for (let i = -1; i <= 1; i++) {
-        ctx.beginPath();
-        ctx.arc(b.x, b.y + i * r * 0.36, Math.max(1.2, r * 0.09), 0, 6.2832);
-        ctx.fill();
-      }
-      ctx.fillStyle = "#f472b6";
-      ctx.fillRect(b.x - r * 0.64, b.y - r * 1.04, r * 1.28, r * 0.2);
-      ctx.fillRect(b.x + r * 0.2, b.y - r * 0.98, r * 0.22, r * 0.72);
+  /* La boule est posée dans la neige : une petite butte passe devant son pied,
+     et monte si un tas s'est formé autour. */
+  function drawSeat(b) {
+    const w = b.r * 1.5, last = ground.bins.length - 1;
+    const at = (j) => ground.bins[Math.max(0, Math.min(last, j))];
+    const soft = (v) => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
+    ctx.beginPath();
+    ctx.moveTo(b.x - w, H + 2);
+    for (let i = 0; i <= 36; i++) {
+      const u = Math.abs(i / 18 - 1), x = b.x + (i / 18 - 1) * w;
+      const f = (x - ground.left) / ground.bw - 0.5, j = Math.floor(f);
+      const over = at(j) + (at(j + 1) - at(j)) * (f - j) - b.gh;   // sol, lissé entre les bacs
+      const front = over > 0 ? Math.min(over, b.r * 0.5) * (0.45 + 0.55 * soft(u / 0.8)) : over;
+      ctx.lineTo(x, H + 1 - b.gh - front - b.r * 0.2 * b.seat * (1 - soft((u - 0.4) / 0.6)));
     }
+    ctx.lineTo(b.x + w, H + 2);
+    ctx.closePath();
+    ctx.fillStyle = groundFill();
+    ctx.fill();
+  }
+
+  /* Boule posée seule, ou pile : à deux ou trois, c'est un bonhomme. */
+  function drawStack(base) {
+    const stack = [];
+    for (let b = base; b; b = b.above) { stack.push(b); drawBall(b); }
+    const n = stack.length;
+    if (n > 1) {
+      drawArms(stack[n - 2]);
+      if (n > 2) drawScarf(stack[n - 2], stack[n - 1]);
+      drawFace(stack[n - 1]);
+    }
+    drawSeat(base);
   }
 
   function drawDebris() {
     for (const c of chunks) {
       ctx.beginPath();
       ctx.arc(c.x, c.y, c.r, 0, 6.2832);
-      ctx.fillStyle = "#cfe0f4";
+      ctx.fillStyle = "#cdd8e7";
       ctx.fill();
       ctx.beginPath();
-      ctx.arc(c.x - c.r * 0.16, c.y - c.r * 0.2, c.r * 0.76, 0, 6.2832);
-      ctx.fillStyle = "#ffffff";
+      ctx.arc(c.x - c.r * 0.14, c.y - c.r * 0.1, c.r * 0.84, 0, 6.2832);
+      ctx.fillStyle = WHITE;
       ctx.fill();
     }
     for (const d of dust) {
@@ -829,6 +981,7 @@
       const nx = rolling.x + (ptr.x - rolling.x) * 0.3 * dt;
       const ny = rolling.y + (ptr.y - rolling.y) * 0.3 * dt;
       const moved = Math.hypot(nx - rolling.x, ny - rolling.y);
+      rolling.rot += (nx - rolling.x) / rolling.r;
       rolling.x = nx;
       rolling.y = ny;
       eatSnow(rolling, moved);
@@ -841,6 +994,7 @@
       b.vy += 0.5 * dt;
       b.x += b.vx * dt;
       b.y += b.vy * dt;
+      b.rot += (b.vx * dt) / b.r;
       if (b.x < b.r) { b.x = b.r; b.vx = -b.vx * 0.4; }
       if (b.x > W - b.r) { b.x = W - b.r; b.vx = -b.vx * 0.4; }
       b.peak = Math.min(b.peak, b.y);
@@ -854,13 +1008,11 @@
     ctx.clearRect(0, 0, W, H);
     for (const s of surfaces) if (s.el && s.live) drawPile(s);
     drawPile(ground);                         // au premier plan, devant les cartes
-    for (const b of balls) drawBall(b);
-    for (const b of balls) drawFeatures(b);
+    for (const b of balls) if (b.resting && !b.base) drawStack(b);
+    for (const b of balls) if (!b.resting) drawBall(b);
     drawDebris();
     if (rolling) drawBall(rolling);
     for (const f of flakes) drawFlake(f);
-
-    if (FINE && heightAt(ground, W / 2) > 10) sayOnce("hint");
   }
 
   addEventListener("resize", resize);
