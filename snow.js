@@ -62,16 +62,24 @@
   syncBtn();
   new MutationObserver(syncBtn).observe(document.documentElement, { attributeFilter: ["lang"] });
 
-  /* ---------------- Dimensions ---------------- */
+  /* ---------------- Dimensions ----------------
+     On lit la taille affichée du canvas, pas celle de la fenêtre : innerWidth
+     compte aussi la barre de défilement, et toute la neige serait décalée.
+     Vérifié à chaque image, car la barre peut apparaître et la page changer
+     d'écran ou de zoom sans qu'aucun événement ne prévienne. */
   let W = 0, H = 0;
-  function resize() {
+  function fit() {
+    const { width, height } = canvas.getBoundingClientRect();
     const dpr = Math.min(devicePixelRatio || 1, 2);
-    const widthChanged = W !== innerWidth;
-    W = innerWidth;
-    H = innerHeight;
-    canvas.width = Math.round(W * dpr);
-    canvas.height = Math.round(H * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const w = Math.round(width * dpr), h = Math.round(height * dpr);
+    if (!w || !h) return;
+    if (width === W && height === H && canvas.width === w && canvas.height === h) return;
+    const widthChanged = W !== width;
+    W = width;
+    H = height;
+    canvas.width = w;
+    canvas.height = h;
+    ctx.setTransform(w / W, 0, 0, h / H, 0, 0);
     if (widthChanged) buildFlakes();
     pickPanels();
   }
@@ -291,11 +299,11 @@
   }
 
   /* ---------------- Flocons ---------------- */
-  let flakes = [];
-  function buildFlakes() {
+  const flakes = [];
+  function buildFlakes() {                  // on garde ceux qui tombent déjà
     const target = Math.round(Math.min(330, (W * H) / 6400));
-    flakes = [];
-    for (let i = 0; i < target; i++) flakes.push(newFlake(true));
+    while (flakes.length < target) flakes.push(newFlake(true));
+    flakes.length = target;
   }
   function newFlake(spread) {
     const depth = Math.random();            // 0 = loin, 1 = près
@@ -910,6 +918,7 @@
   function frame(now) {
     requestAnimationFrame(frame);
     if (!enabled || document.hidden) { last = now; return; }
+    fit();
 
     const dt = Math.min(2.6, (now - last) / 16.667);
     last = now;
@@ -1015,8 +1024,6 @@
     for (const f of flakes) drawFlake(f);
   }
 
-  addEventListener("resize", resize);
-  resize();
   /* langue, polices, rotation de l'écran… : la rangée du haut peut changer */
   if (window.ResizeObserver) new ResizeObserver(pickPanels).observe(document.body);
   requestAnimationFrame(frame);
