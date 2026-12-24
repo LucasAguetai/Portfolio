@@ -1,14 +1,38 @@
 /* ============ NEIGE D'HIVER ============ */
+/* Flocons, sol et boules. Calé en bas, et aussi haut que l'écran barre d'adresse
+   repliée : sur mobile, le sol ne saute pas quand elle bouge. */
 #snow-canvas {
   position: fixed;
-  inset: 0;
+  left: 0;
+  bottom: 0;
   width: 100%;
-  height: 100%;
+  height: 100vh;
+  min-height: 100%;       /* navigateurs intégrés où 100vh est trop court */
   pointer-events: none;   /* la neige ne bloque jamais les clics */
   z-index: 90;            /* devant la page, mais derrière la nav et le menu
-                             mobile (100) : la neige des cartes passe dessous */
+                             mobile (100) */
 }
 #snow-canvas.holding { z-index: 120; }   /* boule en main : devant tout */
+
+/* Neige des cartes : posée dans la page, elle défile avec elle. Celle de la nav
+   est fixe, comme la nav. */
+.snow-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 0;
+  pointer-events: none;
+  z-index: 89;
+}
+.snow-layer.fixed { position: fixed; }
+.snow-layer canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  will-change: transform;   /* chacun son calque : redessiner l'un ne touche pas la page */
+}
+html:not(.snowing) .snow-layer { display: none; }
 
 #snow-toggle {
   position: fixed;
