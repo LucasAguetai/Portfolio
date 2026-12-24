@@ -125,6 +125,7 @@
       shown: new Float32Array(1),                      // … et neige qu'il montre
       fade: "", veil: 0, was: 0,                       // opacité ; voile derrière la nav
       bins: new Float32Array(1), caps: new Float32Array(1), seed: Math.random() * 6.2832,
+      heap: new Float32Array(1),                       // tas versé par-dessus (au sol)
       edgeL: 0, edgeR: 0, y0: 0, slope: 0, round: 0,   // arête et rayon des coins
       left: 0, right: 0, bw: BIN,                      // zone enneigée, largeur d'un bac
       bottom: 0, alpha: 1, live: false, ready: false,
@@ -240,9 +241,11 @@
     const n = Math.max(1, Math.ceil((s.right - s.left) / BIN));
     s.bw = Math.max(0.1, (s.right - s.left) / n);
     if (s.bins.length !== n) {
-      const old = s.bins;
-      s.bins = new Float32Array(n);
-      for (let i = 0; i < n; i++) s.bins[i] = old[Math.floor(i * old.length / n)];
+      for (const field of ["bins", "heap"]) {
+        const old = s[field];
+        s[field] = new Float32Array(n);
+        for (let i = 0; i < n; i++) s[field][i] = old[Math.floor(i * old.length / n)];
+      }
       s.shown = new Float32Array(n);
       s.at = -Infinity;
       shapeCaps(s);
@@ -262,9 +265,11 @@
   }
   const binAt = (s, x) => Math.floor((x - s.left) / s.bw);
 
-  function heightAt(s, x, field = s.bins) {
+  /* épaisseur de la couche seule, puis avec les tas ; 0 hors de la surface */
+  const layerAt = (s, x) => s.bins[binAt(s, x)] || 0;
+  function heightAt(s, x) {
     const i = binAt(s, x);
-    return i < 0 || i >= field.length ? 0 : field[i];
+    return s.bins[i] + s.heap[i] || 0;
   }
   function isFull(s, x) {
     const i = binAt(s, x);
@@ -280,12 +285,15 @@
     if (i < s.bins.length - 1) s.bins[i + 1] += amount * 0.2;
   }
 
-  /* Verse une quantité de neige (en px²) sur une largeur donnée. */
-  function pour(s, x, half, area) {
-    const last = s.bins.length - 1;
-    const bin = (v) => Math.max(0, Math.min(last, binAt(s, v)));
+  /* Verse un tas au sol : une quantité de neige (en px²), en cloche. */
+  function pour(x, half, area) {
+    const { heap, bw } = ground, last = heap.length - 1;
+    const bin = (v) => Math.max(0, Math.min(last, binAt(ground, v)));
     const i0 = bin(x - half), i1 = bin(x + half);
-    for (let i = i0; i <= i1; i++) s.bins[i] += area / s.bw / (i1 - i0 + 1);
+    const bell = (i) => 1.02 + Math.cos(Math.PI * Math.min(1, Math.abs((i + 0.5) * bw - x) / half));
+    let sum = 0;
+    for (let i = i0; i <= i1; i++) sum += bell(i);
+    for (let i = i0; i <= i1; i++) heap[i] += (area / bw) * bell(i) / sum;
   }
 
   /* Couche régulière : la vraie épaisseur vient de là, les flocons qui se
@@ -320,6 +328,31 @@
       const over = b[i] - s.caps[i];
       if (over > 0) b[i] = Math.min(170, b[i] - over * sink);
       else if (b[i] < 0.0005) b[i] = 0;
+    }
+  }
+
+  /* Les tas s'éboulent là où c'est trop raide, selon une pente irrégulière (avec
+     la même partout, ce serait une pyramide), et s'affaissent, d'autant plus vite
+     qu'ils sont hauts : le sommet s'arrondit, le pied s'étale. */
+  function slump(dt) {
+    const { bins: b, heap: h, seed, settle } = ground, n = h.length;
+    if (!h.some(Boolean)) return;
+    const move = new Float32Array(n);         // neige qui passe du bac i au suivant
+    const passes = Math.max(1, Math.round(dt)), k = dt / passes;
+    for (let pass = 0; pass < passes; pass++) {
+      for (let i = 0; i < n - 1; i++) {
+        move[i] = 0;
+        if (!h[i] && !h[i + 1]) continue;
+        const d = b[i] + h[i] - b[i + 1] - h[i + 1];
+        const steep = 2 + 0.8 * Math.sin(i * 0.31 + seed * 3) + 0.5 * Math.sin(i * 0.83 + seed * 5);
+        const slide = Math.sign(d) * Math.max(0, Math.abs(d) - steep) * 0.3;
+        const sag = (h[i] - h[i + 1]) * (0.02 + (h[i] + h[i + 1]) * 0.0004);
+        move[i] = Math.max(-h[i + 1] / 2, Math.min(h[i] / 2, (slide + sag) * k));
+      }
+      for (let i = 0; i < n - 1; i++) { h[i] -= move[i]; h[i + 1] += move[i]; }
+    }
+    for (let i = 0; i < n; i++) {
+      h[i] = h[i] < 0.02 ? 0 : Math.min(130, h[i] * (1 - settle * dt));
     }
   }
 
@@ -449,11 +482,17 @@
       const i0 = Math.max(0, binAt(s, ball.x - ball.r));
       const i1 = Math.min(s.bins.length - 1, binAt(s, ball.x + ball.r) + 1);
       for (let i = i0; i <= i1; i++) {
-        const take = Math.min(s.bins[i], bite);
-        if (take <= 0) continue;
+        const top = Math.min(s.heap[i], bite), take = Math.min(s.bins[i], bite - top);
+        s.heap[i] -= top;
         s.bins[i] -= take;
-        ball.vol += take * s.bw * 0.6;
+        ball.vol += (top + take) * s.bw * 0.6;
       }
+    }
+    for (let i = chunks.length - 1; i >= 0; i--) {     // et les mottes sur son passage
+      const c = chunks[i];
+      if (!c.set || Math.hypot(c.x - ball.x, c.y - ball.y) > ball.r + c.r * 0.5) continue;
+      ball.vol += Math.PI * c.r * c.r * 0.6;
+      chunks.splice(i, 1);
     }
     ball.r = Math.min(74, Math.sqrt(ball.vol / Math.PI));
   }
@@ -527,7 +566,7 @@
       b.rot += step / b.r;
       /* la couche normale soulève doucement la boule ; un tas qui se forme
          contre elle ne la fait pas monter */
-      const h = heightAt(ground, b.x), usual = Math.min(h, heightAt(ground, b.x, ground.caps));
+      const h = heightAt(ground, b.x), usual = layerAt(ground, b.x);
       if (h < b.gh) b.gh = Math.max(h, b.gh - 4 * dt);
       else if (usual > b.gh) b.gh = Math.min(usual, b.gh + 0.06 * dt);
       b.seat += (1 - b.seat) * Math.min(1, 0.12 * dt);
@@ -556,28 +595,35 @@
   }
 
   /* ---------------- Casse ----------------
-     Une boule qui éclate se change en morceaux qui se partagent toute sa
-     neige. Chacun la rend au sol là où il retombe : le tas se forme seul. */
+     Une boule qui éclate s'effondre en mottes qui se partagent sa neige. Au sol,
+     chacune s'effrite : sa poudre forme le tas, et son cœur reste posé dessus,
+     puis fond en une minute ou deux. */
   const chunks = [], dust = [];
   const maxDrop = () => Math.max(140, Math.min(240, H * 0.22));
 
   function shatter(b) {
     balls.splice(balls.indexOf(b), 1);
     for (let left = Math.PI * b.r * b.r; left > 1;) {
-      const r = Math.min(b.r * (0.14 + Math.random() * 0.2), Math.sqrt(left / Math.PI));
-      const a = Math.random() * 6.2832, d = Math.sqrt(Math.random()) * (b.r - r);
+      const r = Math.min(Math.max(4, b.r * (0.1 + 0.3 * Math.random() ** 2)), Math.sqrt(left / Math.PI));
+      const a = Math.random() * 6.2832, d = Math.sqrt(Math.random()) * (1 - r / b.r * 0.7);
+      const u = Math.cos(a) * d, v = Math.sin(a) * d;          // place dans la boule
+      const splash = Math.max(0, v);                           // le bas gicle, le haut s'affaisse
       chunks.push({
-        x: b.x + Math.cos(a) * d, y: b.y + Math.sin(a) * d, r,
-        vx: Math.cos(a) * (0.5 + Math.random() * 2.3),
-        vy: Math.sin(a) * 1.4 - 0.8 - Math.random() * 2.6,
+        x: b.x + u * b.r, y: b.y + v * b.r, r,
+        vx: b.vx * 0.3 + u * (4 + splash * 4) + (Math.random() - 0.5) * 3.4,
+        vy: -splash * (1.5 + Math.random() * 3) - Math.random() * 0.8,
+        core: r < 5 ? 0 : r * (0.4 + Math.random() * 0.35),    // ce qui reste après l'effritement
+        set: 0, up: Math.random(),                             // enfoncement (0 = en l'air), hauteur sur le tas
+        rot: Math.random() - 0.5, spin: (Math.random() - 0.5) * 0.05,
+        kind: Math.floor(Math.random() * 6),
       });
       left -= Math.PI * r * r;
     }
     for (let i = Math.min(40, 10 + b.r); i > 0; i--) {
-      const a = Math.random() * 6.2832, v = 0.6 + Math.random() * 3.2;
+      const a = Math.random() * 6.2832, d = b.r * Math.random(), v = 3.6 * Math.random() ** 2;
       dust.push({
-        x: b.x + Math.cos(a) * b.r * 0.7, y: b.y + Math.sin(a) * b.r * 0.7,
-        vx: Math.cos(a) * v, vy: Math.sin(a) * v - 0.8,
+        x: b.x + Math.cos(a) * d, y: b.y + Math.sin(a) * d,
+        vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.6 - 0.6,
         r: 0.8 + Math.random() * 2.2, life: 0.6 + Math.random() * 0.4,
       });
     }
@@ -586,13 +632,26 @@
   function moveDebris(dt) {
     for (let i = chunks.length - 1; i >= 0; i--) {
       const c = chunks[i];
-      c.vy += 0.5 * dt;
       c.x = Math.max(0, Math.min(W, c.x + c.vx * dt));
-      c.y += c.vy * dt;
-      if (c.vy > 0 && c.y + c.r * 0.5 >= H - heightAt(ground, c.x)) {
-        pour(ground, c.x, Math.max(BIN, c.r), Math.PI * c.r * c.r);
-        chunks.splice(i, 1);
+      const top = frontAt(c.x), low = Math.min(top, layerAt(ground, c.x));
+      if (!c.set) {
+        c.vy += 0.5 * dt;
+        c.y += c.vy * dt;
+        c.rot += c.spin * dt;
+        if (c.vy <= 0 || c.y < H - top - c.r * 0.35) continue;
+        c.vx *= 0.6;
       }
+      /* posée : elle glisse encore un peu en s'effritant, puis fond lentement,
+         et suit le tas qui monte ou s'affaisse sous elle */
+      c.set = Math.min(1, c.set + 0.1 * dt);
+      c.vx *= Math.max(0, 1 - 0.07 * dt);
+      c.y += (H - low - (top - low) * c.up + c.r * 0.1 - c.y) * Math.min(1, 0.2 * dt);
+      const r = c.r - (c.r > c.core * 1.02 ? (c.r - c.core) * 0.09 : 0.0012) * dt;
+      const gone = r < 2;
+      /* la moitié seulement : un vrai tas s'étale aussi en profondeur */
+      pour(c.x, 20 + c.r * 1.8, Math.PI * 0.5 * (c.r * c.r - (gone ? 0 : r * r)));
+      c.r = r;
+      if (gone) chunks.splice(i, 1);
     }
     for (let i = dust.length - 1; i >= 0; i--) {
       const d = dust[i];
@@ -609,7 +668,7 @@
     balls.length = chunks.length = dust.length = 0;
     rolling = null;
     canvas.classList.remove("holding");
-    for (const s of surfaces) s.bins.fill(0);
+    for (const s of surfaces) { s.bins.fill(0); s.heap.fill(0); }
     ctx.clearRect(0, 0, W, H);
   }
 
@@ -617,20 +676,47 @@
      Une neige mate, ombrée à la craie du côté droit. */
   const WHITE = "#f0f4f9";
 
+  const TINTS = [[247, 249, 252], [230, 237, 246], [185, 202, 224]];   // de la surface au fond
   function snowFill(g, hi, lo) {
     const fill = g.createLinearGradient(0, hi, 0, lo);
-    fill.addColorStop(0, "#f7f9fc");
-    fill.addColorStop(0.5, "#e6edf6");
-    fill.addColorStop(1, "#b9cae0");
+    TINTS.forEach((rgb, i) => fill.addColorStop(i / 2, `rgb(${rgb})`));
     return fill;
   }
-  /* Au sol, le dégradé suit l'épaisseur moyenne de la couche, tas exclus :
-     sinon toute la neige changerait de teinte dès qu'un tas se forme. */
-  function groundFill() {
-    const { bins, caps } = ground;
-    let sum = 0;
-    for (let i = 0; i < bins.length; i++) sum += Math.min(bins[i], caps[i]);
-    return snowFill(ctx, H - (sum / bins.length) * 1.2 - 3, H + 3);
+  /* Neige du sol. Son dégradé suit l'épaisseur moyenne de la couche ; dans un tas,
+     il remonte avec lui, un peu plus sur le flanc droit, qui est dans l'ombre. Ce
+     relief est préparé en tout petit, un pixel par bac, puis étiré sur le sol. */
+  const relief = document.createElement("canvas"), TALL = 200;   // hauteur couverte, en px
+  let tint = null, hilly = false;
+  function mixGround() {
+    const { bins, heap: h } = ground, n = h.length;
+    const hi = H - (bins.reduce((sum, v) => sum + v, 0) / n) * 1.2 - 3;
+    tint = snowFill(ctx, hi, H + 3);
+    hilly = h.some((v) => v > 1);
+    if (!hilly) return;
+    const rows = TALL / 5, g = relief.getContext("2d"), img = g.createImageData(n, rows);
+    const at = (i) => h[Math.max(0, Math.min(n - 1, i))];
+    img.data.fill(255);                       // opaque partout : aucun bord à lisser
+    for (let i = 0; i < n; i++) {
+      const lean = Math.max(-0.35, Math.min(0.5, (at(i - 9) - at(i + 9)) / 60));
+      const top = hi - h[i] * (0.6 + lean);
+      for (let j = 0; j < rows; j++) {
+        const t = 2 * Math.max(0, Math.min(0.999, (H - TALL + j * 5 + 2.5 - top) / (H + 3 - top)));
+        const k = Math.floor(t), px = (j * n + i) * 4;
+        for (let c = 0; c < 3; c++) img.data[px + c] = TINTS[k][c] + (TINTS[k + 1][c] - TINTS[k][c]) * (t - k);
+      }
+    }
+    relief.width = n;
+    relief.height = rows;
+    g.putImageData(img, 0, 0);
+  }
+  function fillGround() {                     // remplit le tracé courant
+    ctx.fillStyle = tint;
+    ctx.fill();
+    if (!hilly) return;
+    ctx.save();
+    ctx.clip();
+    ctx.drawImage(relief, 0, H - TALL, W, TALL);
+    ctx.restore();
   }
 
   /* La nav est translucide : la neige arrêtée derrière s'estompe pour que les
@@ -649,7 +735,7 @@
   }
 
   function drawPile(s) {
-    const { g, bins: b } = s, n = b.length;
+    const { g } = s, b = s.bins.map((v, i) => v + s.heap[i]), n = b.length;
     let max = 0;
     for (let i = 0; i < n; i++) if (b[i] > max) max = b[i];
     if (max < 0.4) return;
@@ -681,10 +767,10 @@
     if (s.el) {
       const a = baseY(s, s.edgeL + s.round), z = baseY(s, s.edgeR - s.round);
       g.fillStyle = snowFill(g, Math.min(a, z) - max - 3, Math.max(a, z) + 4);
+      g.fill();
     } else {
-      g.fillStyle = groundFill();
+      fillGround();
     }
-    g.fill();
   }
 
   /* Pose le petit canvas sur l'arête de sa carte. Il n'est redessiné que si sa
@@ -736,6 +822,7 @@
     const mix = (a, b, k) => a + (b - a) * k * k * (3 - 2 * k);
     return mix(mix(at(xi, yi), at(xi + 1, yi), fx), mix(at(xi, yi + 1), at(xi + 1, yi + 1), fx), fy);
   }
+  const smooth = (k) => { k = Math.max(0, Math.min(1, k)); return k * k * (3 - 2 * k); };
   function sprite(alpha) {
     const N = 224, c = document.createElement("canvas");
     c.width = c.height = N;
@@ -747,16 +834,59 @@
     g.putImageData(img, 0, 0);
     return c;
   }
+  /* Contour fermé et lissé, qui passe entre les points donnés. */
+  function softPath(g, p) {
+    const mid = (i) => [0, 1].map((k) => (p[i % p.length][k] + p[(i + 1) % p.length][k]) / 2);
+    g.beginPath();
+    g.moveTo(...mid(0));
+    for (let i = 1; i <= p.length; i++) g.quadraticCurveTo(...p[i % p.length], ...mid(i));
+    g.closePath();
+  }
+  /* Motte : un éclat aux arêtes émoussées. Une fois posée, son pied se perd dans
+     la neige du tas. Préparée en grand et en petit, pour des bords nets. */
+  function lump({ shade, grain }) {
+    const p = [];
+    for (let i = 0; i < 8; i++) {
+      const a = (i + Math.random() * 0.8) * 0.785, d = 0.33 + Math.random() * 0.17;
+      p.push([Math.cos(a) * d, Math.sin(a) * d]);
+    }
+    const draw = (size, sunk) => {
+      const c = document.createElement("canvas"), g = c.getContext("2d");
+      c.width = c.height = size;
+      g.scale(size, size);
+      g.translate(0.5, 0.5);
+      g.imageSmoothingQuality = "high";
+      softPath(g, p);
+      g.fillStyle = "#f5f8fc";
+      g.fill();
+      g.clip();
+      g.rotate(0.6);                          // ombre en bas à droite, plus marquée
+      for (const image of [shade, shade, grain]) g.drawImage(image, -0.5, -0.5, 1, 1);
+      g.rotate(-0.6);
+      if (sunk) {
+        const fade = g.createLinearGradient(0, 0.1, 0, 0.4);
+        fade.addColorStop(0, "rgba(0,0,0,0)");
+        fade.addColorStop(1, "#000");
+        g.globalCompositeOperation = "destination-out";
+        g.fillStyle = fade;
+        g.fillRect(-1, -1, 2, 2);
+      }
+      return c;
+    };
+    return [96, 32].map((size) => [draw(size, false), draw(size, true)]);
+  }
   let art = null;
   function chalk() {
-    return art || (art = {
+    if (art) return art;
+    art = {
       grain: sprite((u, v) => 0.075 * noise(u * 9, v * 9) * noise(u * 52, v * 52)),
       shade: sprite((u, v) => {
         const rough = noise(u * 14, v * 14) * 0.5 + noise(u * 58, v * 58) * 0.5 - 0.5;
-        const k = Math.max(0, Math.min(1, (u * 0.92 + v * 0.3 + rough * 0.42 - 0.3) / 0.75));
-        return 0.27 * k * k * (3 - 2 * k);
+        return 0.27 * smooth((u * 0.92 + v * 0.3 + rough * 0.42 - 0.3) / 0.75);
       }),
-    });
+    };
+    art.lumps = Array.from({ length: 6 }, () => lump(art));
+    return art;
   }
 
   /* Rayon du contour dans une direction : irrégulier, comme modelé à la main. */
@@ -772,13 +902,7 @@
       const a = (i / N) * 6.2832, r = rim(b, a);
       p.push([b.x + Math.cos(a) * r, b.y + Math.sin(a) * r]);
     }
-    ctx.beginPath();
-    ctx.moveTo((p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2);
-    for (let i = 1; i <= N; i++) {
-      const [x, y] = p[i % N], [nx, ny] = p[(i + 1) % N];
-      ctx.quadraticCurveTo(x, y, (x + nx) / 2, (y + ny) / 2);
-    }
-    ctx.closePath();
+    softPath(ctx, p);
     if (b.above) neckPath(b, b.above);
   }
 
@@ -916,24 +1040,31 @@
   }
 
   /* La boule est posée dans la neige : une petite butte passe devant son pied,
-     et monte si un tas s'est formé autour. */
+     et monte si un tas s'est formé autour. Hauteur de cette butte en x : */
+  function seatAt(b, x) {
+    const { bins, heap, bw } = ground, last = bins.length - 1;
+    const at = (j) => { j = Math.max(0, Math.min(last, j)); return bins[j] + heap[j]; };
+    const f = x / bw - 0.5, j = Math.floor(f), u = Math.abs(x - b.x) / (b.r * 1.5);
+    const over = at(j) + (at(j + 1) - at(j)) * (f - j) - b.gh;   // sol, lissé entre les bacs
+    const front = over > 0 ? Math.min(over, b.r * 0.5) * (0.45 + 0.55 * smooth(u / 0.8)) : over;
+    return b.gh + front + b.r * 0.2 * b.seat * (1 - smooth((u - 0.4) / 0.6));
+  }
   function drawSeat(b) {
-    const w = b.r * 1.5, last = ground.bins.length - 1;
-    const at = (j) => ground.bins[Math.max(0, Math.min(last, j))];
-    const soft = (v) => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
+    const w = b.r * 1.5;
     ctx.beginPath();
     ctx.moveTo(b.x - w, H + 2);
-    for (let i = 0; i <= 36; i++) {
-      const u = Math.abs(i / 18 - 1), x = b.x + (i / 18 - 1) * w;
-      const f = (x - ground.left) / ground.bw - 0.5, j = Math.floor(f);
-      const over = at(j) + (at(j + 1) - at(j)) * (f - j) - b.gh;   // sol, lissé entre les bacs
-      const front = over > 0 ? Math.min(over, b.r * 0.5) * (0.45 + 0.55 * soft(u / 0.8)) : over;
-      ctx.lineTo(x, H + 1 - b.gh - front - b.r * 0.2 * b.seat * (1 - soft((u - 0.4) / 0.6)));
-    }
+    for (let i = -18; i <= 18; i++) ctx.lineTo(b.x + (i / 18) * w, H + 1 - seatAt(b, b.x + (i / 18) * w));
     ctx.lineTo(b.x + w, H + 2);
     ctx.closePath();
-    ctx.fillStyle = groundFill();
-    ctx.fill();
+    fillGround();
+  }
+  /* Hauteur de neige visible au sol : devant une boule posée, c'est sa butte. */
+  function frontAt(x) {
+    let y = heightAt(ground, x);
+    for (const b of balls) {
+      if (b.resting && !b.base && Math.abs(x - b.x) < b.r * 1.5) y = Math.min(y, seatAt(b, x));
+    }
+    return y;
   }
 
   /* Boule posée seule, ou pile : à deux ou trois, c'est un bonhomme. */
@@ -950,15 +1081,18 @@
   }
 
   function drawDebris() {
-    for (const c of chunks) {
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, c.r, 0, 6.2832);
-      ctx.fillStyle = "#cdd8e7";
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(c.x - c.r * 0.14, c.y - c.r * 0.1, c.r * 0.84, 0, 6.2832);
-      ctx.fillStyle = WHITE;
-      ctx.fill();
+    for (const c of chunks.sort((a, b) => a.y - b.y)) {      // les plus basses devant
+      const size = c.r * 2.3, small = size * canvas.width / W < 48;
+      const [whole, sunk] = chalk().lumps[c.kind][+small];
+      const alpha = Math.min(1, (c.r - 1.8) / 1.4);           // fondue, elle s'efface
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.rotate(c.rot);
+      ctx.globalAlpha = alpha;
+      if (c.set > 0) ctx.drawImage(sunk, -size / 2, -size / 2, size, size);
+      ctx.globalAlpha = alpha * (1 - c.set);
+      if (c.set < 1) ctx.drawImage(whole, -size / 2, -size / 2, size, size);
+      ctx.restore();
     }
     for (const d of dust) {
       ctx.beginPath();
@@ -1059,6 +1193,7 @@
     }
 
     for (const s of surfaces) relax(s, dt);
+    slump(dt);
 
     /* --- boule en cours de roulage --- */
     if (rolling && ptr.down) {
@@ -1091,6 +1226,7 @@
     /* --- dessin --- */
     for (const s of surfaces) if (s.el) paintPanel(s, now, dt);
     ctx.clearRect(0, 0, W, H);
+    mixGround();
     drawPile(ground);
     for (const b of balls) if (b.resting && !b.base) drawStack(b);
     for (const b of balls) if (!b.resting) drawBall(b);
