@@ -1,7 +1,8 @@
 /* ============================================================
    NEIGE D'HIVER — flocons, accumulation & bonhomme de neige
    ------------------------------------------------------------
-   · Active du 1er décembre au 14 janvier ; la page /theme permet de choisir
+   · Du 1er décembre au 14 janvier (voir theme.js) ; ce que tous les thèmes
+     partagent est dans decor.js
    · Les flocons tombent, dérivent au vent et esquivent la souris
    · La neige s'accumule sur le terminal, la nav, le sol et les cartes les
      plus hautes de chaque partie
@@ -13,214 +14,62 @@
 (() => {
   "use strict";
 
-  /* ---------------- Activation ----------------
-     Rien dans l'adresse : c'est la date qui décide. ?snow=1 force la neige,
-     ?snow=0 la coupe, ?theme=0 coupe tous les thèmes. Un autre thème choisi
-     (?sonNom=1) la remplace, même en décembre. */
-  const qs = new URLSearchParams(location.search);
-  if (qs.get("theme") === "0" || qs.get("snow") === "0") return;
-  const chosen = [...qs.keys()].filter((name) => qs.get(name) === "1");
-  const today = new Date();                 // date de l'appareil du visiteur
-  const season = today.getMonth() === 11 || (today.getMonth() === 0 && today.getDate() <= 14);
-  if (chosen.length ? !chosen.includes("snow") : !season) return;
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-
-  const STORE = "snow-off";
-  const FINE = matchMedia("(pointer: fine)").matches;
-
-  /* libellé du bouton ❄ : [neige coupée, neige active] */
-  const LABEL = {
-    fr: ["Remettre la neige", "Couper la neige"],
-    en: ["Turn the snow back on", "Turn the snow off"],
-  };
-
-  /* ---------------- DOM ---------------- */
-  const canvas = document.createElement("canvas");
-  canvas.id = "snow-canvas";
-  canvas.setAttribute("aria-hidden", "true");
-  document.body.appendChild(canvas);
-  const ctx = canvas.getContext("2d");
-
-  /* La neige des cartes vit dans la page, sur un petit canvas par carte, et
-     défile avec elle. Dessinée sur le grand canvas, elle courait après les
-     cartes : un téléphone fait défiler la page sans attendre le JavaScript. */
-  const [pageLayer, navLayer] = ["", " fixed"].map((kind) => {
-    const el = document.createElement("div");
-    el.className = "snow-layer" + kind;
-    el.setAttribute("aria-hidden", "true");
-    document.body.appendChild(el);
-    return { el, x: 0, y: 0 };
-  });
-
-  const btn = document.createElement("button");
-  btn.id = "snow-toggle";
-  btn.type = "button";
-  btn.textContent = "❄";
-  document.body.appendChild(btn);
-
-  let enabled = localStorage.getItem(STORE) !== "1";
-  function syncBtn() {
-    btn.classList.toggle("off", !enabled);
-    btn.title = LABEL[document.documentElement.lang === "en" ? "en" : "fr"][enabled ? 1 : 0];
-    btn.setAttribute("aria-label", btn.title);
-    canvas.style.display = enabled ? "" : "none";
-    document.documentElement.classList.toggle("snowing", enabled);
-  }
-  btn.addEventListener("click", () => {
-    enabled = !enabled;
-    localStorage.setItem(STORE, enabled ? "0" : "1");
-    if (!enabled) reset();
-    syncBtn();
-  });
-  syncBtn();
-  new MutationObserver(syncBtn).observe(document.documentElement, { attributeFilter: ["lang"] });
-
-  /* ---------------- Dimensions ----------------
-     On lit la taille affichée du canvas, pas celle de la fenêtre : innerWidth
-     compte aussi la barre de défilement, et toute la neige serait décalée.
-     Vérifié à chaque image, car la barre peut apparaître et la page changer
-     d'écran ou de zoom sans qu'aucun événement ne prévienne.
-
-     Sur mobile, le canvas est aussi haut que l'écran barre d'adresse repliée et
-     calé en bas : il dépasse en haut de OY px quand la barre est dépliée. Tout
-     est repéré depuis le haut du canvas, donc rien ne saute quand elle bouge. */
-  let W = 0, H = 0, OY = 0;
-  function fit() {
-    const { width, height, top } = canvas.getBoundingClientRect();
-    OY = -top;
-    const dpr = Math.min(devicePixelRatio || 1, 2);
-    const w = Math.round(width * dpr), h = Math.round(height * dpr);
-    if (!w || !h) return;
-    if (width === W && height === H && canvas.width === w && canvas.height === h) return;
-    const widthChanged = W !== width;
-    W = width;
-    H = height;
-    canvas.width = w;
-    canvas.height = h;
-    ctx.setTransform(w / W, 0, 0, h / H, 0, 0);
-    if (widthChanged) buildFlakes();
-    pickPanels();
-  }
-
-  /* ---------------- Surfaces d'accumulation ----------------
-     Chaque surface est un champ de hauteurs : des « bacs » d'environ BIN px
-     qui mémorisent l'épaisseur de neige au-dessus d'une ligne d'appui.
-     La ligne suit l'arête de la carte : inclinée pour le terminal, et courbe
-     dans les coins arrondis. */
+  let W = 0, H = 0;
   const BIN = 5;
-  const FIXED = [
-    { sel: "#terminal", cap: 26 },
-    { sel: ".nav",      cap: 13 },
-  ];
 
-  /* cap    : épaisseur où la couche se stabilise
-     settle : vitesse à laquelle ce qui dépasse cap se tasse (au sol, un tas
-              de neige doit tenir quelques minutes) */
-  function makeSurface(el, cap, rate, settle) {
-    const cv = el && document.createElement("canvas");
-    const layer = el && (el.matches(".nav") ? navLayer : pageLayer);
-    if (el) layer.el.appendChild(cv);
-    return {
-      el, cap, rate, settle,
-      cv, layer, g: el ? cv.getContext("2d") : ctx,
-      px: 0, py: 0, tilt: 0, at: -Infinity,            // petit canvas : place, date du dessin
-      shown: new Float32Array(1),                      // … et neige qu'il montre
-      fade: "", veil: 0, was: 0,                       // opacité ; voile derrière la nav
-      bins: new Float32Array(1), caps: new Float32Array(1), seed: Math.random() * 6.2832,
-      heap: new Float32Array(1),                       // tas versé par-dessus (au sol)
-      edgeL: 0, edgeR: 0, y0: 0, slope: 0, round: 0,   // arête et rayon des coins
-      left: 0, right: 0, bw: BIN,                      // zone enneigée, largeur d'un bac
-      bottom: 0, alpha: 1, live: false, ready: false,
-    };
-  }
-  const ground = makeSurface(null, 46, 0.022, 0.0002);
-  const surfaces = [ground];
+  const stage = decor({
+    name: "snow",
+    icon: "❄",
+    label: {                                // [neige coupée, neige active]
+      fr: ["Remettre la neige", "Couper la neige"],
+      en: ["Turn the snow back on", "Turn the snow off"],
+    },
+    caps: { ground: 46, nav: 13, card: 26 },
+    side: 4,
+    resize(w, h, wider) {
+      W = w;
+      H = h;
+      if (wider) buildFlakes();
+    },
+    surface: makeBins,
+    recap: shapeCaps,
+    place(s, dt, now) {
+      fitBins(s);
+      grow(s, dt, now);                     // il neige aussi hors de l'écran
+    },
+    step,
+    room: (s) => s.cap + 10,
+    stale(s) {
+      const slack = s.live ? 0.25 : 1;      // hors de l'écran, on est moins pressé
+      return s.bins.some((v, i) => Math.abs(v - s.shown[i]) > slack);
+    },
+    paint(s) {
+      s.shown.set(s.bins);
+      drawPile(s);
+    },
+    draw,
+    reset() {
+      balls.length = chunks.length = dust.length = 0;
+      rolling = null;
+      for (const s of surfaces) { s.bins.fill(0); s.heap.fill(0); }
+    },
+  });
+  const { canvas, ctx, ptr, surfaces, ground, baseY } = stage;
+  const { smooth, grain, shade, powder, softPath } = stage;
 
-  /* Position dans la page, sans tenir compte des transformations CSS
-     (les cartes glissent de quelques pixels en apparaissant). */
-  function pageTop(el) {
-    let y = 0;
-    for (; el; el = el.offsetParent) y += el.offsetTop;
-    return y;
-  }
-
-  /* Place libre entre une carte et ce qui la précède : la neige ne doit pas
-     venir recouvrir le titre ou le texte juste au-dessus. */
-  function capFor(card, section) {
-    let block = card;
-    while (block.parentElement !== section) block = block.parentElement;
-    const prev = block.previousElementSibling;
-    const gap = prev ? pageTop(card) - pageTop(prev) - prev.offsetHeight : 40;
-    return Math.max(8, Math.min(26, gap - 6));
-  }
-
-  /* Dans chaque partie, la neige se pose sur la rangée de cartes la plus
-     haute : photo + texte côte à côte sur ordinateur, la photo seule sur
-     mobile. Recalculé dès que la mise en page change. */
-  function pickPanels() {
-    const wanted = new Map();
-    for (const f of FIXED) {
-      const el = document.querySelector(f.sel);
-      if (el) wanted.set(el, f.cap);
-    }
-    for (const section of document.querySelectorAll(".section")) {
-      const cards = [...section.querySelectorAll(".glass")]
-        .filter((c) => c.offsetHeight && !c.parentElement.closest(".glass"));
-      const tops = cards.map(pageTop), highest = Math.min(...tops);
-      cards.forEach((c, i) => {
-        if (tops[i] - highest < 12) wanted.set(c, capFor(c, section));
-      });
-    }
-    for (let i = surfaces.length - 1; i > 0; i--) {
-      if (!wanted.has(surfaces[i].el)) surfaces.splice(i, 1)[0].cv.remove();
-    }
-    for (const [el, cap] of wanted) {
-      const s = surfaces.find((q) => q.el === el);
-      if (!s) surfaces.push(makeSurface(el, cap, 0.016, 0.3));
-      else if (s.cap !== cap) { s.cap = cap; shapeCaps(s); }
-    }
-  }
-
-  /* Arête supérieure réelle d'un élément, transformations CSS comprises. */
-  function topEdge(el) {
-    const r = el.getBoundingClientRect();
-    const cs = getComputedStyle(el);
-    const w = el.offsetWidth, h = el.offsetHeight;
-    const alpha = parseFloat(cs.opacity);   // cartes qui apparaissent en fondu
-    let edgeL = r.left, edgeR = r.right, y0 = r.top + OY, slope = 0;
-
-    const tr = cs.transform;
-    if (tr && tr !== "none" && w && h && typeof DOMMatrix === "function") {
-      try {
-        const m = new DOMMatrix(tr);
-        const [ox, oy] = cs.transformOrigin.split(" ").map(parseFloat);
-        const [a, b, c, d] = [[0, 0], [w, 0], [0, h], [w, h]].map(([x, y]) => {
-          const q = m.transformPoint(new DOMPoint(x - ox, y - oy, 0, 1));
-          return { x: q.x / (q.w || 1), y: q.y / (q.w || 1) };
-        });
-        /* les quatre coins projetés sont recalés sur la boîte affichée : exact
-           même en perspective, où son centre n'est pas celui de la carte */
-        const dx = r.left - Math.min(a.x, b.x, c.x, d.x);
-        const dy = r.top + OY - Math.min(a.y, b.y, c.y, d.y);
-        if (isFinite(dx) && isFinite(dy) && Math.abs(b.x - a.x) > 1) {
-          slope = (b.y - a.y) / (b.x - a.x);
-          edgeL = dx + Math.min(a.x, b.x);
-          edgeR = dx + Math.max(a.x, b.x);
-          y0 = dy + (a.x <= b.x ? a.y : b.y);
-        }
-      } catch (_) { /* transform exotique : on garde la boîte englobante */ }
-    }
-    /* La neige suit l'arrondi du coin, et s'arrête là où la pente devient trop
-       raide pour la retenir. */
-    const round = Math.min(parseFloat(cs.borderTopLeftRadius) || 0, h / 2, w / 2);
-    return {
-      edgeL, edgeR, y0, slope, round,
-      left: edgeL + round * 0.2,
-      right: edgeR - round * 0.2,
-      bottom: r.bottom + OY,
-      alpha,
-      live: alpha > 0.02 && r.width > 0 && r.bottom > 0 && r.top + OY < H + 40,
-    };
+  /* ---------------- Accumulation ----------------
+     Chaque surface est un champ de hauteurs : des « bacs » d'environ BIN px
+     qui mémorisent l'épaisseur de neige au-dessus de l'arête. */
+  function makeBins(s) {
+    Object.assign(s, {
+      rate: s.el ? 0.016 : 0.022,             // vitesse à laquelle la couche pousse
+      settle: s.el ? 0.3 : 0.0002,            // et à laquelle ce qui dépasse cap se tasse (au
+                                              // sol, un tas doit tenir quelques minutes)
+      bins: new Float32Array(1), caps: new Float32Array(1), bw: BIN,   // neige, maximum, largeur d'un bac
+      heap: new Float32Array(1),              // tas versé par-dessus (au sol)
+      shown: new Float32Array(1),             // neige que montre le petit canvas
+      ready: false,
+    });
   }
 
   /* Épaisseur maximale de chaque bac : ondulée, et arrondie aux extrémités. */
@@ -234,12 +83,8 @@
     }
   }
 
-  function updateGeometry(s) {
-    if (!s.el) {
-      s.edgeL = s.left = 0; s.edgeR = s.right = W; s.y0 = s.bottom = H + 1; s.live = true;
-    } else {
-      Object.assign(s, topEdge(s.el));
-    }
+  /* Autant de bacs que la largeur en demande. */
+  function fitBins(s) {
     const n = Math.max(1, Math.ceil((s.right - s.left) / BIN));
     s.bw = Math.max(0.1, (s.right - s.left) / n);
     if (s.bins.length !== n) {
@@ -258,12 +103,6 @@
          hors de l'écran ont pris un peu d'avance */
       if (s.el && !s.live) for (let i = 0; i < n; i++) s.bins[i] = s.caps[i] * 0.45;
     }
-  }
-
-  function baseY(s, x) {
-    const d = s.round - Math.min(x - s.edgeL, s.edgeR - x);   // > 0 dans un coin
-    const drop = d > 0 ? s.round - Math.sqrt(Math.max(0, s.round * s.round - d * d)) : 0;
-    return s.y0 + (x - s.edgeL) * s.slope + drop;
   }
   const binAt = (s, x) => Math.floor((x - s.left) / s.bw);
 
@@ -379,15 +218,6 @@
     };
   }
 
-  /* ---------------- Pointeur ---------------- */
-  const ptr = { x: -999, y: -999, px: -999, py: -999, vx: 0, vy: 0, down: false, inside: false };
-  addEventListener("pointermove", (e) => {
-    ptr.x = e.clientX; ptr.y = e.clientY + OY;
-    if (!ptr.inside) { ptr.px = ptr.x; ptr.py = ptr.y; }   // pas de « coup de vent » à l'entrée
-    ptr.inside = true;
-  }, { passive: true });
-  document.documentElement.addEventListener("pointerleave", () => { ptr.inside = false; });
-
   /* ---------------- Boules & bonhomme ---------------- */
   const balls = [];
   let rolling = null;
@@ -420,16 +250,15 @@
   });
 
   function hold(b) {
-    ptr.down = true;
     b.vol = Math.PI * b.r * b.r;
     rolling = b;
     canvas.classList.add("holding");        // la boule tenue passe devant la nav
   }
 
   addEventListener("pointerdown", (e) => {
-    if (!enabled || !FINE || e.button !== 0 || rolling) return;
+    if (!stage.on || !stage.FINE || e.button !== 0 || rolling) return;
     if (e.target.closest && e.target.closest("a, button, input, textarea")) return;
-    const x = e.clientX, y = e.clientY + OY, grabbed = ballUnder(x, y);
+    const [x, y] = stage.at(e), grabbed = ballUnder(x, y);
     if (!grabbed && !pileUnder(x, y)) return;
     e.preventDefault();
     if (grabbed) {
@@ -444,7 +273,6 @@
   addEventListener("mousedown", (e) => { if (rolling) e.preventDefault(); });
 
   function release() {
-    ptr.down = false;
     if (!rolling) return;
     const b = rolling;
     rolling = null;
@@ -462,12 +290,7 @@
       balls.splice(i, 1);
     }
   }
-  addEventListener("pointerup", (e) => {
-    if (e.pointerType !== "mouse") ptr.inside = false;
-    release();
-  });
-  addEventListener("pointercancel", () => { ptr.inside = false; release(); });
-  addEventListener("blur", () => { ptr.inside = false; release(); });
+  for (const end of ["pointerup", "pointercancel", "blur"]) addEventListener(end, release);
 
   function depthOf(b) {
     let d = 1, cur = b;
@@ -666,14 +489,6 @@
     }
   }
 
-  function reset() {
-    balls.length = chunks.length = dust.length = 0;
-    rolling = null;
-    canvas.classList.remove("holding");
-    for (const s of surfaces) { s.bins.fill(0); s.heap.fill(0); }
-    ctx.clearRect(0, 0, W, H);
-  }
-
   /* ---------------- Rendu ----------------
      Une neige mate, ombrée à la craie du côté droit. */
   const WHITE = "#f0f4f9";
@@ -721,21 +536,6 @@
     ctx.restore();
   }
 
-  /* La nav est translucide : la neige arrêtée derrière s'estompe pour que les
-     liens restent lisibles. Pas en plein défilement : sur un téléphone, elle
-     ressortirait pâle de la barre, le temps que le JavaScript la rattrape. */
-  function behindNav(s, dt) {
-    const nav = surfaces.find((q) => q.el && q.el.matches(".nav"));
-    let goal = 0;
-    if (nav && s !== nav && Math.abs(s.y0 - s.was) < 3 * dt) {
-      const away = Math.max(s.y0 - nav.bottom, nav.y0 - s.y0);
-      goal = 1 - Math.max(0, Math.min(1, away / 26));
-    }
-    s.was = s.y0;
-    s.veil += (goal - s.veil) * Math.min(1, 0.2 * dt);
-    return 1 - 0.75 * s.veil;
-  }
-
   function drawPile(s) {
     const { g } = s, b = s.bins.map((v, i) => v + s.heap[i]), n = b.length;
     let max = 0;
@@ -775,75 +575,6 @@
     }
   }
 
-  /* Pose le petit canvas sur l'arête de sa carte. Il n'est redessiné que si sa
-     neige, sa forme ou sa place dans la page a changé : pendant un défilement,
-     il n'y a rien à faire. Et toutes les 3 s au cas où, car un téléphone peut
-     vider les canvas d'une page laissée en arrière-plan. */
-  function paintPanel(s, now, dt) {
-    const { cv, g, layer, bins, shown } = s, dpr = Math.min(devicePixelRatio || 1, 3);
-    const wide = s.edgeR - s.edgeL, tilt = s.slope * wide;
-    const top = Math.min(s.y0, s.y0 + tilt), room = s.cap + 10;   // place pour la neige
-    const x = s.edgeL - layer.x, y = top - layer.y;
-    const w = Math.ceil((wide + 9) * dpr);
-    const h = Math.ceil((room + Math.abs(tilt) + s.round * 0.4 + 5) * dpr);
-
-    const fade = (s.alpha * behindNav(s, dt)).toFixed(2);
-    if (s.fade !== fade) cv.style.opacity = s.fade = fade;
-
-    const resized = Math.abs(cv.width - w) > 1 || Math.abs(cv.height - h) > 1;
-    const shift = Math.max(Math.abs(x - s.px), Math.abs(y - s.py), Math.abs(tilt - s.tilt));
-    let stale = resized || shift * dpr > 0.2 || now - s.at > 3000;
-    const slack = s.live ? 0.25 : 1;          // hors de l'écran, on est moins pressé
-    for (let i = 0; !stale && i < bins.length; i++) stale = Math.abs(bins[i] - shown[i]) > slack;
-    if (!stale) return;
-
-    s.px = x; s.py = y; s.tilt = tilt; s.at = now;
-    shown.set(bins);
-    if (resized) {
-      cv.width = w;
-      cv.height = h;
-      cv.style.width = w / dpr + "px";
-      cv.style.height = h / dpr + "px";
-    }
-    /* calé sur les pixels de l'écran, le canvas reste net ; la fraction de pixel
-       restante est rendue par le dessin */
-    const ox = Math.floor((x - 4) * dpr) / dpr, oy = Math.floor((y - room) * dpr) / dpr;
-    cv.style.transform = `translate(${ox}px, ${oy}px)`;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.clearRect(0, 0, cv.width, cv.height);
-    g.setTransform(dpr, 0, 0, dpr, (x - ox - s.edgeL) * dpr, (y - oy - top) * dpr);
-    drawPile(s);
-  }
-
-  /* Grain et ombre des boules : deux petites images, fabriquées à la première
-     boule puis réutilisées. */
-  const RAND = Array.from({ length: 1024 }, Math.random);
-  function noise(x, y) {
-    const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
-    const at = (a, b) => RAND[(a * 57 + b * 131) & 1023];
-    const mix = (a, b, k) => a + (b - a) * k * k * (3 - 2 * k);
-    return mix(mix(at(xi, yi), at(xi + 1, yi), fx), mix(at(xi, yi + 1), at(xi + 1, yi + 1), fx), fy);
-  }
-  const smooth = (k) => { k = Math.max(0, Math.min(1, k)); return k * k * (3 - 2 * k); };
-  function sprite(alpha) {
-    const N = 224, c = document.createElement("canvas");
-    c.width = c.height = N;
-    const g = c.getContext("2d"), img = g.createImageData(N, N);
-    for (let i = 0; i < N * N; i++) {
-      const u = ((i % N) / N) * 2 - 1, v = (Math.floor(i / N) / N) * 2 - 1;
-      img.data.set([112, 128, 158, 255 * alpha(u, v)], i * 4);
-    }
-    g.putImageData(img, 0, 0);
-    return c;
-  }
-  /* Contour fermé et lissé, qui passe entre les points donnés. */
-  function softPath(g, p) {
-    const mid = (i) => [0, 1].map((k) => (p[i % p.length][k] + p[(i + 1) % p.length][k]) / 2);
-    g.beginPath();
-    g.moveTo(...mid(0));
-    for (let i = 1; i <= p.length; i++) g.quadraticCurveTo(...p[i % p.length], ...mid(i));
-    g.closePath();
-  }
   /* Motte : un éclat aux arêtes émoussées. Une fois posée, son pied se perd dans
      la neige du tas. Préparée en grand et en petit, pour des bords nets. */
   function lump({ shade, grain }) {
@@ -877,16 +608,13 @@
     };
     return [96, 32].map((size) => [draw(size, false), draw(size, true)]);
   }
+  /* Grain, ombre et mottes : des petites images, fabriquées à la première boule
+     puis réutilisées. */
   let art = null;
   function chalk() {
     if (art) return art;
-    art = {
-      grain: sprite((u, v) => 0.075 * noise(u * 9, v * 9) * noise(u * 52, v * 52)),
-      shade: sprite((u, v) => {
-        const rough = noise(u * 14, v * 14) * 0.5 + noise(u * 58, v * 58) * 0.5 - 0.5;
-        return 0.27 * smooth((u * 0.92 + v * 0.3 + rough * 0.42 - 0.3) / 0.75);
-      }),
-    };
+    const BLUE = [112, 128, 158];
+    art = { grain: powder(BLUE, grain, 224), shade: powder(BLUE, (u, v) => 0.27 * shade(u, v), 224) };
     art.lumps = Array.from({ length: 6 }, () => lump(art));
     return art;
   }
@@ -1117,35 +845,12 @@
     }
   }
 
-  /* ---------------- Boucle ---------------- */
-  let last = performance.now();
+  /* ---------------- À chaque image ---------------- */
   let windPhase = 0;
 
-  function frame(now) {
-    requestAnimationFrame(frame);
-    if (!enabled || document.hidden) { last = now; return; }
-    fit();
-
-    const dt = Math.min(2.6, (now - last) / 16.667);
-    last = now;
-
-    ptr.vx = ptr.x - ptr.px;
-    ptr.vy = ptr.y - ptr.py;
-    ptr.px = ptr.x;
-    ptr.py = ptr.y;
-
+  function step(dt) {
     windPhase += 0.0016 * dt;
     const wind = Math.sin(windPhase) * 0.75 + Math.sin(windPhase * 2.3) * 0.3;
-
-    for (const layer of [pageLayer, navLayer]) {
-      const r = layer.el.getBoundingClientRect();
-      layer.x = r.left;
-      layer.y = r.top + OY;
-    }
-    for (const s of surfaces) {
-      updateGeometry(s);
-      grow(s, dt, now);                       // il neige aussi hors de l'écran
-    }
 
     /* --- flocons --- */
     const R = 120, R2 = R * R;
@@ -1198,7 +903,7 @@
     slump(dt);
 
     /* --- boule en cours de roulage --- */
-    if (rolling && ptr.down) {
+    if (rolling) {
       const nx = rolling.x + (ptr.x - rolling.x) * 0.3 * dt;
       const ny = rolling.y + (ptr.y - rolling.y) * 0.3 * dt;
       const moved = Math.hypot(nx - rolling.x, ny - rolling.y);
@@ -1224,10 +929,9 @@
     }
     restack(dt);
     moveDebris(dt);
+  }
 
-    /* --- dessin --- */
-    for (const s of surfaces) if (s.el) paintPanel(s, now, dt);
-    ctx.clearRect(0, 0, W, H);
+  function draw() {
     mixGround();
     drawPile(ground);
     for (const b of balls) if (b.resting && !b.base) drawStack(b);
@@ -1236,8 +940,4 @@
     if (rolling) drawBall(rolling);
     for (const f of flakes) drawFlake(f);
   }
-
-  /* langue, polices, rotation de l'écran… : la rangée du haut peut changer */
-  if (window.ResizeObserver) new ResizeObserver(pickPanels).observe(document.body);
-  requestAnimationFrame(frame);
 })();
