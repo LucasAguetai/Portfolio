@@ -14,7 +14,7 @@
 }
 #decor.holding { z-index: 120; }   /* un objet en main : devant tout */
 
-/* Le ciel du 14 juillet : derrière la page, juste devant son fond (.bg). */
+/* Le ciel, quand un thème en a un : derrière la page, juste devant son fond (.bg). */
 #decor-sky {
   position: fixed;
   left: 0;

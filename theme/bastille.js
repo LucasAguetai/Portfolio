@@ -30,6 +30,7 @@
     caps: { ground: 0, nav: 20, card: 32 },
     side: 20,
     soil: { high: 104, floor: 12 },
+    sky: 1.5,                               // plus fin ne se verrait pas
     resize,
     surface: hang,
     recap: string,
@@ -47,9 +48,9 @@
     drop,
     tap,
   });
-  const { ctx, ptr, surfaces, ground, baseY, floorY, within, landing, clear, hand, carry, cursor, letGo } = stage;
+  const { ctx, ptr, surfaces, ground, baseY, floorY, within, landing, clear, covered, tighten, hand, carry, cursor, letGo } = stage;
   const { TAU, rand, pick, clamp, mix, ease, hash, pop, noise, smooth } = stage;
-  const { softPath, mirror, disc, image, stamp, shadeOn } = stage;
+  const { softPath, mirror, disc, image, stamp, shadeOn, glowImage, sparks, spark, moveSparks, drawSparks, union, paintSky } = stage;
 
   /* Ombres à la craie : couleur et force. */
   const CHALK = { jet: [[8, 14, 52], 0.5], mast: [[70, 50, 30], 0.6], paper: [[120, 30, 10], 0.3],
@@ -57,27 +58,9 @@
     sail: [[24, 20, 70], 0.42], steel: [[20, 26, 44], 0.55],
   };
 
-  /* ---------------- Ciel ----------------
-     Son canvas est derrière la page, juste devant le fond : les cartes en verre le
-     laissent deviner, et il ne masque aucun texte. */
-  const sky = document.createElement("canvas"), air = sky.getContext("2d");
-  sky.id = "decor-sky";
-  sky.setAttribute("aria-hidden", "true");
-  sky.style.visibility = "hidden";
-  document.body.prepend(sky);
-  const back = document.querySelector(".bg");
-  if (back) back.after(sky);
-
-  /* On n'efface et ne redessine que la zone utile : recomposer tout l'écran à chaque
-     image, avec le flou des cartes, pèse plus que le reste du décor. */
-  let zone = null;                            // [gauche, haut, droite, bas] de ce qui est dessiné
-  const union = (a, b) => (a && b ? a.map((v, i) => (i < 2 ? Math.min : Math.max)(v, b[i])) : a || b);
   function resize(w, h) {
     W = w;
     H = h;
-    const k = Math.min(devicePixelRatio || 1, 1.5);        // dans le ciel, plus fin ne se verrait pas
-    sky.width = Math.round(w * k);
-    sky.height = Math.round(h * k);
     smoke.fit();
     gather();
   }
@@ -543,7 +526,7 @@
     for (let i = 0; i <= n; i++) {
       const u = inset + i * span, v = mastTop(s, u, i);
       s.masts.push(u);
-      s.rope.push({ u, v, pu: u, pv: v, pin: i, lean: 0, push: 0 });
+      s.rope.push({ u, v, pu: u, pv: v, pin: i, give: 0, lean: 0, push: 0 });
       if (i === n) break;
       const lamp = !nav && n > 1 ? i % 2 === 1 : !nav && links > 5;
       for (let j = 1; j < links; j++) {
@@ -551,6 +534,7 @@
         s.rope.push(Object.assign(node, { pu: node.u, pv: node.v }));
         if (lamp && j === Math.floor(links / 2)) {
           node.lamp = { color: pick(["rouge", "blanc", "bleu"]), swing: 0, spin: 0, seed: rand(0, 99) };
+          node.give = 0.35;                   // il pèse : ses voisins bougent plus que lui
           s.lamps.push(node);
         }
       }
@@ -588,14 +572,7 @@
       }
       stir = Math.max(stir, Math.abs(du), Math.abs(dv), Math.abs(n.push) * 6);
     }
-    for (let turn = 0; turn < 6; turn++) for (let i = 1; i < rope.length; i++) {   // les maillons gardent leur longueur
-      const a = rope[i - 1], b = rope[i], du = b.u - a.u, dv = b.v - a.v, d = Math.hypot(du, dv) || 1, over = (d - link) / d;
-      const wa = a.pin !== undefined ? 0 : a.lamp ? 0.35 : 1, wb = b.pin !== undefined ? 0 : b.lamp ? 0.35 : 1, all = wa + wb || 1;
-      a.u += du * over * (wa / all);
-      a.v += dv * over * (wa / all);
-      b.u -= du * over * (wb / all);
-      b.v -= dv * over * (wb / all);
-    }
+    tighten(rope, link);
     s.stir = stir;
   }
 
@@ -635,12 +612,6 @@
     g.fillStyle = "#453a4e";
     for (const q of [-1, 1]) { softPath(g, [[-2.9, y + q * r * 0.86], [2.9, y + q * r * 0.86], [2.5, y + q * r * 1.08], [-2.5, y + q * r * 1.08]]); g.fill(); }
   }, 2);
-  const glowImage = (c) => image("lueur " + c, 80, 80, 40, 40, (g) => {
-    const fill = g.createRadialGradient(0, 0, 0, 0, 0, 40);
-    for (const [at, a] of [[0, 0.5], [0.22, 0.3], [0.5, 0.09], [1, 0]]) fill.addColorStop(at, `rgba(${c.join()},${a})`);
-    g.fillStyle = fill;
-    g.fillRect(-40, -40, 80, 80);
-  }, 0.5);
   const LIGHT = { rouge: [255, 110, 80], blanc: [255, 214, 140], bleu: [110, 160, 255] };
   const FLAG = ["#3f6fe6", "#f8f4ea", "#e5474d"];
 
@@ -1105,42 +1076,11 @@
     g.restore();
   }
 
-  /* ---------------- Étincelles ---------------- */
-  const sparks = [];
-  function spark(x, y, vx, vy, life, size = 1.5, color = "#ffd68c") {
-    if (sparks.length < 260) sparks.push({ x, y, vx, vy, life, max: life, size, color });
-  }
-  function moveSparks(dt) {
-    for (let i = sparks.length - 1; i >= 0; i--) {
-      const p = sparks[i];
-      if ((p.life -= dt) <= 0) { sparks.splice(i, 1); continue; }
-      p.vy += 0.09 * dt;
-      p.vx *= Math.pow(0.95, dt);
-      p.vy *= Math.pow(0.95, dt);
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-    }
-  }
-  function drawSparks(g) {
-    for (const p of sparks) {
-      const k = p.life / p.max;
-      g.globalAlpha = Math.min(1, k * 1.6);
-      g.strokeStyle = k > 0.7 ? "#fff6da" : p.color;
-      g.lineWidth = p.size * (0.4 + 0.6 * k);
-      g.beginPath();
-      g.moveTo(p.x, p.y);
-      g.lineTo(p.x - p.vx * 1.6, p.y - p.vy * 1.6 + 0.01);
-      g.stroke();
-    }
-  }
-
   /* ---------------- Fusées : vie ----------------
      Un clic allume la mèche ; elle part dans la direction où elle pointe. On peut
      aussi la sortir de sa bouteille, la lancer, et l'allumer là où elle est tombée. */
   const bottles = [], rockets = [];
   const reach = () => clamp(Math.min(W, H) * 0.17, 76, 165) * rand(0.85, 1.2);          // rayon d'une bombe
-  /* une bombe tirée par le visiteur éclate devant la carte, s'il y en a une */
-  const covered = (x, y) => { const el = document.elementFromPoint(x, y - stage.at({ clientX: 0, clientY: 0 })[1]); return !!(el && el.closest(".glass")); };
 
   function load(b) {
     const paint = [0, 1, 2].find((q) => rockets.every((o) => o.paint !== q)) ?? pick([0, 1, 2]);
@@ -1888,21 +1828,16 @@
   }
 
   function drawSky() {
-    const g = air, k = sky.width / W, was = zone, around = (x, y, r) => { zone = union(zone, [x - r, y - r, x + r, y + r]); };
-    zone = smoke.zone;
+    let zone = smoke.zone;
+    const around = (x, y, r) => { zone = union(zone, [x - r, y - r, x + r, y + r]); };
     for (const b of bursts) if (!b.front) around(b.x, b.y, Math.max(b.r * GLOW, b.r * 1.35 + 110));
     for (const o of shots) if (!o.front) for (const back of [0, 30]) around(...climb(o, o.age - back), 28);
     if (patrol.on) for (const j of patrol.jets) around(j.x, j.y, JET * 0.6);
-    const all = union(zone, was);
-    if (!zone !== !was) sky.style.visibility = zone ? "" : "hidden";                      // vide, il coûterait quand même
-    if (!all) return;
-    const [x0, y0, x1, y1] = all.map((v, i) => (i < 2 ? Math.max(0, Math.floor(v * k)) : Math.ceil(v * k)));
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.clearRect(x0, y0, x1 - x0, y1 - y0);
-    g.setTransform(k, 0, 0, k, 0, 0);
-    smoke.draw(g);
-    if (patrol.on) for (const j of patrol.jets) drawJet(g, j);
-    fire(g, false);
+    paintSky(zone, (g) => {
+      smoke.draw(g);
+      if (patrol.on) for (const j of patrol.jets) drawJet(g, j);
+      fire(g, false);
+    });
   }
   function fire(g, front) {                   // la lumière s'ajoute à ce qu'il y a derrière
     g.save();
@@ -1926,23 +1861,17 @@
       ctx.restore();
     }
     if (held) drawThing(ctx, held);
-    ctx.lineCap = "round";
     drawSparks(ctx);
-    ctx.globalAlpha = 1;
     fire(ctx, true);
     return !!(cargo.on || held || flying.length || landed.length || sparks.length || [...bursts, ...shots].some((o) => o.front));
   }
 
   function reset() {
-    bursts.length = shots.length = sparks.length = bottles.length = rockets.length = paras.length = 0;
+    bursts.length = shots.length = bottles.length = rockets.length = paras.length = 0;
     patrol.on = cargo.on = false;
     cargo.timer = 420;
     Object.assign(show, { next: 45, salvo: 0, count: 0, pass: 170 });
     for (const s of surfaces) Object.assign(s, { age: 0, stocked: false, things: [] });
     smoke.fit();
-    air.setTransform(1, 0, 0, 1, 0, 0);
-    air.clearRect(0, 0, sky.width, sky.height);
-    sky.style.visibility = "hidden";
-    zone = null;
   }
 })();

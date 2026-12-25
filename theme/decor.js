@@ -24,8 +24,11 @@
 
    S'il en a besoin :
      below(s)              place à garder sous l'arête d'une carte
+     crust(s)              épaisseur de ce qui recouvre l'arête : on se pose dessus
      soil: {high, floor}   le sol a son propre canvas, haut de high px ; les objets
                            se posent à floor px du bas
+     sky: 1.5              un canvas derrière la page, pour ce qui est loin ; sa
+                           netteté maximale, en pixels d'écran par px
      thingAt(x, y)         l'objet à cet endroit : il s'attrape et se clique
      grab(o, x, y)         on vient de le prendre là
      poke(o)               clic ou appui sur un objet
@@ -66,6 +69,17 @@ function decor(theme) {
     canvas.before(soil);
   }
 
+  /* Le ciel est derrière la page, juste devant son fond : les cartes en verre le
+     laissent deviner, et il ne masque aucun texte. */
+  const sky = theme.sky && document.createElement("canvas"), air = sky && sky.getContext("2d");
+  if (sky) {
+    sky.id = "decor-sky";
+    sky.setAttribute("aria-hidden", "true");
+    sky.style.visibility = "hidden";
+    const back = document.querySelector(".bg");
+    if (back) back.after(sky); else document.body.prepend(sky);
+  }
+
   /* Le décor des cartes vit dans la page, sur un petit canvas par carte, et
      défile avec elle. Dessiné sur le grand canvas, il courait après les cartes :
      un téléphone fait défiler la page sans attendre le JavaScript. */
@@ -97,7 +111,9 @@ function decor(theme) {
     if (!enabled) {
       theme.reset();
       letGo();
+      sparks.length = 0;
       ctx.clearRect(0, 0, W, H);
+      if (sky) paintSky(null);
     }
     syncBtn();
   });
@@ -127,6 +143,10 @@ function decor(theme) {
     canvas.width = w;
     canvas.height = h;
     ctx.setTransform(w / W, 0, 0, h / H, 0, 0);
+    if (sky) {
+      sky.width = Math.round(W * Math.min(dpr, theme.sky));
+      sky.height = Math.round(H * Math.min(dpr, theme.sky));
+    }
     theme.resize(W, H, wider);
     pickPanels();
   }
@@ -258,7 +278,7 @@ function decor(theme) {
 
   /* ---------------- Ce qui se pose sur une surface ----------------
      Un objet posé garde sa surface (s) et sa distance au bord gauche (u). */
-  const floorY = (s, x) => baseY(s, x) - (s.el || !soil ? 1 : theme.soil.floor);
+  const floorY = (s, x) => baseY(s, x) - (s.el || !soil ? 1 : theme.soil.floor) - (theme.crust ? theme.crust(s) : 0);
   const within = (o) => clamp(o.u, 14, o.s.edgeR - o.s.edgeL - 14);   // reste sur sa carte, même si la fenêtre rétrécit
 
   function landing(x, y0, y1) {               // première surface rencontrée entre deux hauteurs
@@ -280,6 +300,23 @@ function decor(theme) {
     const range = document.createRange(), x = s.edgeL + u, y = baseY(s, x) - OY;
     range.selectNodeContents(above);
     return [...range.getClientRects()].every((r) => r.right < x - half || r.left > x + half || r.bottom < y - high || r.top > y);
+  }
+  function covered(x, y) {                    // y a-t-il une carte à cet endroit ?
+    const el = document.elementFromPoint(x, y - OY);
+    return !!(el && el.closest(".glass"));
+  }
+
+  /* Une corde : des points reliés (u, v), dont les maillons gardent leur longueur.
+     give : de combien un point se laisse tirer ; à 0, il est attaché. */
+  function tighten(rope, link) {
+    for (let turn = 0; turn < 6; turn++) for (let i = 1; i < rope.length; i++) {
+      const a = rope[i - 1], b = rope[i], du = b.u - a.u, dv = b.v - a.v, d = Math.hypot(du, dv) || 1, over = (d - link) / d;
+      const { give: p = 1 } = a, { give: q = 1 } = b, all = p + q || 1;
+      a.u += du * over * (p / all);
+      a.v += dv * over * (p / all);
+      b.u -= du * over * (q / all);
+      b.v -= dv * over * (q / all);
+    }
   }
 
   /* ---------------- Craie ----------------
@@ -325,6 +362,23 @@ function decor(theme) {
     g.ellipse(x, y, Math.max(0, rx), Math.max(0, ry), a, 0, TAU);
     g.fill();
   }
+  function furry(g, p, len, fine = 1) {       // même contour, au bord duveteux : des mèches en pointe tout le long
+    softPath(g, p);
+    g.fill();
+    g.beginPath();
+    for (let i = 0; i < p.length; i++) {
+      const a = p[i], b = p[(i + 1) % p.length], c = p[(i + 2) % p.length], n = Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) * 0.42 / fine);
+      for (let j = 0; j < n; j++) {
+        const t = (j + Math.random()) / n, at = (k) => mix(mix((a[k] + b[k]) / 2, b[k], t), mix(b[k], (b[k] + c[k]) / 2, t), t);
+        const way = (k) => mix(b[k] - a[k], c[k] - b[k], t), d = Math.hypot(way(0), way(1)) || 1;
+        const tx = way(0) / d, ty = way(1) / d, x = at(0) - ty, y = at(1) + tx, q = 1 + len * rand(0.5, 1.5), w = rand(-1, 1.4) * fine, o = rand(1, 1.7) * fine;
+        g.moveTo(x - tx * o, y - ty * o);
+        g.lineTo(x + ty * q + tx * w, y - tx * q + ty * w);
+        g.lineTo(x + tx * o, y + ty * o);
+      }
+    }
+    g.fill();
+  }
 
   /* Dessins préparés une fois pour toutes, à la netteté de l'écran. (ax, ay) :
      le point du dessin qui se posera à l'origine. */
@@ -357,6 +411,44 @@ function decor(theme) {
     g.restore();
   }
 
+  /* ---------------- Lumière ---------------- */
+  const glowImage = (c) => image("lueur " + c, 80, 80, 40, 40, (g) => {       // le halo d'une petite flamme ; c : [r, v, b]
+    const fill = g.createRadialGradient(0, 0, 0, 0, 0, 40);
+    for (const [at, a] of [[0, 0.5], [0.22, 0.3], [0.5, 0.09], [1, 0]]) fill.addColorStop(at, `rgba(${c.join()},${a})`);
+    g.fillStyle = fill;
+    g.fillRect(-40, -40, 80, 80);
+  }, 0.5);
+
+  const sparks = [];                          // les étincelles
+  function spark(x, y, vx, vy, life, size = 1.5, color = "#ffd68c") {
+    if (sparks.length < 260) sparks.push({ x, y, vx, vy, life, max: life, size, color });
+  }
+  function moveSparks(dt) {
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const p = sparks[i];
+      if ((p.life -= dt) <= 0) { sparks.splice(i, 1); continue; }
+      p.vy += 0.09 * dt;
+      p.vx *= Math.pow(0.95, dt);
+      p.vy *= Math.pow(0.95, dt);
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+    }
+  }
+  function drawSparks(g) {
+    g.lineCap = "round";
+    for (const p of sparks) {
+      const k = p.life / p.max;
+      g.globalAlpha = Math.min(1, k * 1.6);
+      g.strokeStyle = k > 0.7 ? "#fff6da" : p.color;
+      g.lineWidth = p.size * (0.4 + 0.6 * k);
+      g.beginPath();
+      g.moveTo(p.x, p.y);
+      g.lineTo(p.x - p.vx * 1.6, p.y - p.vy * 1.6 + 0.01);
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+  }
+
   /* ---------------- Pointeur ---------------- */
   const ptr = { x: -999, y: -999, px: -999, py: -999, vx: 0, vy: 0, inside: false };
   const at = (e) => [e.clientX, e.clientY + OY];           // événement → repère du canvas
@@ -373,13 +465,13 @@ function decor(theme) {
   /* ---------------- Main ----------------
      À la souris : attraper un objet, ou cliquer. Au doigt, seulement un appui, pour
      ne jamais gêner le défilement de la page. */
-  const hand = { held: null, sweep: { x: 0, y: 0 } };        // objet tenu ; vitesse de la souris, moyennée sur quelques images
+  const hand = { held: null, void: null, sweep: { x: 0, y: 0 } };      // objet tenu ; appui dans le vide ; vitesse de la souris, moyennée sur quelques images
   let press = null, under = null, shown = "";
   const over = (el) => !!(el && el.closest && el.closest("a, button, input, textarea"));
 
   function release(e) {
     const p = press, o = hand.held;
-    press = hand.held = null;
+    press = hand.held = hand.void = null;
     canvas.classList.remove("holding");
     if (!p) return;
     const click = e && e.type === "pointerup" && p.far < 6;
@@ -399,6 +491,7 @@ function decor(theme) {
       const [x, y] = at(e), o = theme.thingAt(x, y);
       if (!o && !theme.tap) return;
       press = { o, x: e.clientX, y: e.clientY, far: 0, at: performance.now() };
+      if (!o && e.pointerType === "mouse") hand.void = press;
       if (!o || e.pointerType === "touch") return;
       e.preventDefault();
       if (o.fixed) return;                    // il se clique, mais ne s'attrape pas
@@ -426,7 +519,7 @@ function decor(theme) {
     if (now !== shown) document.documentElement.dataset.hand = shown = now;
   }
   function letGo() {
-    press = hand.held = null;
+    press = hand.held = hand.void = null;
     canvas.classList.remove("holding");
     if (shown) document.documentElement.dataset.hand = shown = "";
   }
@@ -495,6 +588,22 @@ function decor(theme) {
     theme.paint(ground);
   }
 
+  /* Dans le ciel, on n'efface et ne redessine que la zone utile : recomposer tout
+     l'écran à chaque image, avec le flou des cartes, pèse plus que le reste du décor. */
+  let zone = null;                            // [gauche, haut, droite, bas] de ce qui y est dessiné
+  const union = (a, b) => (a && b ? a.map((v, i) => (i < 2 ? Math.min : Math.max)(v, b[i])) : a || b);
+  function paintSky(next, paint) {            // next : la zone à dessiner, ou null s'il est vide
+    const all = union(next, zone), k = sky.width / W;
+    if (!zone !== !next) sky.style.visibility = next ? "" : "hidden";     // vide, il coûterait quand même
+    zone = next;
+    if (!all) return;
+    const [x0, y0, x1, y1] = all.map((v, i) => (i < 2 ? Math.max(0, Math.floor(v * k)) : Math.ceil(v * k)));
+    air.setTransform(1, 0, 0, 1, 0, 0);
+    air.clearRect(x0, y0, x1 - x0, y1 - y0);
+    air.setTransform(k, 0, 0, k, 0, 0);
+    if (next) paint(air);
+  }
+
   /* Le vent, lui, n'a pas besoin de toutes les images. De combien allonger l'attente
      entre deux dessins : plus si l'appareil peine, et sans fin pendant un défilement,
      qui a besoin de tout le processeur. À appeler une fois par image. */
@@ -545,7 +654,8 @@ function decor(theme) {
   return {
     canvas, ctx, ptr, surfaces, ground, baseY, at, FINE, get on() { return enabled; },
     TAU, rand, pick, clamp, mix, ease, hash, pop,
-    floorY, within, landing, clear, hand, carry, cursor, letGo, patience,
-    noise, smooth, grain, shade, powder, softPath, mirror, disc, image, stamp, chalk, shadeOn,
+    floorY, within, landing, clear, covered, tighten, hand, carry, cursor, letGo, patience,
+    noise, smooth, grain, shade, powder, softPath, mirror, disc, furry, image, stamp, chalk, shadeOn,
+    glowImage, sparks, spark, moveSparks, drawSparks, union, paintSky,
   };
 }

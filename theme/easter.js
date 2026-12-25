@@ -49,7 +49,7 @@
   });
   const { ctx, ptr, surfaces, ground, baseY, floorY, within, landing, clear, hand, carry, cursor } = stage;
   const { TAU, rand, pick, clamp, mix, ease, hash, pop, noise, smooth } = stage;
-  const { softPath, mirror, disc, image, stamp, chalk, shadeOn } = stage;
+  const { softPath, mirror, disc, furry, image, stamp, chalk, shadeOn } = stage;
 
   /* Ombres à la craie : couleur et force. */
   const CHALK = {
@@ -866,27 +866,10 @@
     hare: true, busy: true, s: null, u: 0, x: 0, y: 0, up: 0, to: 0, calm: true, wait: 330, act: "",
     yaw: 0, pitch: 0, toYaw: 0, toPitch: 0, ears: [0, 0], pull: [0, 0], blink: 90,
   };
-  function furry(g, half, len) {              // forme au bord duveteux ; sa moitié droite, de haut en bas
-    const R = FUR, p = mirror(half.map(([x, y]) => [x * R, y * R]));
-    softPath(g, p);
-    g.fill();
-    g.beginPath();
-    for (let i = 0; i < p.length; i++) {
-      const a = p[i], b = p[(i + 1) % p.length], c = p[(i + 2) % p.length], n = Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) * 0.42);
-      for (let j = 0; j < n; j++) {           // des mèches en pointe, tout le long du contour
-        const t = (j + Math.random()) / n, at = (k) => mix(mix((a[k] + b[k]) / 2, b[k], t), mix(b[k], (b[k] + c[k]) / 2, t), t);
-        const way = (k) => mix(b[k] - a[k], c[k] - b[k], t), d = Math.hypot(way(0), way(1)) || 1;
-        const tx = way(0) / d, ty = way(1) / d, x = at(0) - ty, y = at(1) + tx, q = 1 + len * R * rand(0.5, 1.5), w = rand(-1, 1.4), o = rand(1, 1.7);
-        g.moveTo(x - tx * o, y - ty * o);
-        g.lineTo(x + ty * q + tx * w, y - tx * q + ty * w);
-        g.lineTo(x + tx * o, y + ty * o);
-      }
-    }
-    g.fill();
-  }
+  const pelt = (g, half, len) => furry(g, mirror(half.map(([x, y]) => [x * FUR, y * FUR])), len * FUR);        // la moitié droite du contour, de haut en bas
   const earImage = () => image("oreille", FUR * 1.1, FUR * 2.5, FUR * 0.55, FUR * 2.35, (g) => {
     g.fillStyle = "#f3eadf";
-    furry(g, [[0.06, -2.2], [0.27, -1.8], [0.34, -1.1], [0.24, -0.5], [0.13, 0.12]], 0.05);
+    pelt(g, [[0.06, -2.2], [0.27, -1.8], [0.34, -1.1], [0.24, -0.5], [0.13, 0.12]], 0.05);
     g.fillStyle = "#e9a9a4";
     softPath(g, mirror([[0.05, -0.25], [0.13, -0.7], [0.19, -1.15], [0.14, -1.65], [0.02, -1.95]].map(([x, y]) => [x * FUR, y * FUR])));
     g.fill();
@@ -894,12 +877,12 @@
   });
   const headImage = () => image("lapin", FUR * 2.4, FUR * 2.4, FUR * 1.2, FUR * 1.2, (g) => {
     g.fillStyle = "#f3eadf";
-    furry(g, [[0.24, -0.9], [0.68, -0.74], [0.93, -0.28], [1.05, 0.22], [0.94, 0.66], [0.54, 0.94], [0.18, 0.98]], 0.06);
+    pelt(g, [[0.24, -0.9], [0.68, -0.74], [0.93, -0.28], [1.05, 0.22], [0.94, 0.66], [0.54, 0.94], [0.18, 0.98]], 0.06);
     shadeOn(g, CHALK.fur, -FUR * 1.05, -FUR * 1.05, FUR * 2.1, FUR * 2.1);
   });
   const chestImage = () => image("poitrail", FUR * 2.2, FUR * 2.4, FUR * 1.1, FUR * 0.2, (g) => {
     g.fillStyle = "#e9ddd0";
-    furry(g, [[0.2, 0], [0.56, 0.12], [0.76, 0.7], [0.9, 1.5], [0.6, 2]], 0.05);
+    pelt(g, [[0.2, 0], [0.56, 0.12], [0.76, 0.7], [0.9, 1.5], [0.6, 2]], 0.05);
     g.fillStyle = "#fbf5ec";
     disc(g, 0, FUR * 0.75, FUR * 0.36, FUR * 0.6);
     shadeOn(g, CHALK.fur, -FUR, -FUR * 0.1, FUR * 2, FUR * 2.1);
