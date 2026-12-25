@@ -14,7 +14,7 @@
 }
 #decor.holding { z-index: 120; }   /* un objet en main : devant tout */
 
-/* Le sol, quand un thème préfère le dessiner à part (l'herbe de Pâques). */
+/* Le sol, quand un thème le dessine à part. */
 #decor-ground {
   position: fixed;
   left: 0;
@@ -27,6 +27,7 @@
 /* La souris passe sur un objet du décor qu'on peut attraper, ou le tient. */
 html[data-hand="grab"] * { cursor: grab !important; }
 html[data-hand="grabbing"] * { cursor: grabbing !important; }
+html[data-hand="tap"] * { cursor: pointer !important; }
 
 /* Décor des cartes : posé dans la page, il défile avec elle. Celui de la nav est
    fixe, comme la nav. */

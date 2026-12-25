@@ -15,7 +15,6 @@
   "use strict";
 
   let W = 0, H = 0, time = 0;
-  const TAU = Math.PI * 2;
 
   const stage = decor({
     name: "easter",
@@ -29,6 +28,7 @@
     },
     caps: { ground: 30, nav: 9, card: 24 },
     side: 16,
+    soil: { high: 88, floor: 7 },           // au sol, ce qui est posé s'enfonce dans l'herbe
     resize(w, h) {
       W = w;
       H = h;
@@ -43,63 +43,20 @@
     paint,
     draw,
     reset,
+    thingAt,
+    poke,
+    drop,
   });
-  const { canvas, ctx, ptr, surfaces, ground, baseY } = stage;
-  const { noise, smooth, grain, shade, powder, softPath } = stage;
+  const { ctx, ptr, surfaces, ground, baseY, floorY, within, landing, clear, hand, carry, cursor } = stage;
+  const { TAU, rand, pick, clamp, mix, ease, hash, pop, noise, smooth } = stage;
+  const { softPath, mirror, disc, image, stamp, chalk, shadeOn } = stage;
 
-  /* ---------------- Outils ---------------- */
-  const rand = (a, b) => a + Math.random() * (b - a);
-  const pick = (list) => list[Math.floor(Math.random() * list.length)];
-  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const mix = (a, b, k) => a + (b - a) * k;
-  const ease = (k, dt) => 1 - Math.pow(1 - k, dt);          // même douceur à 60 et à 120 images/s
-  const hash = (a, b) => {                                  // hasard fixe : toujours le même au même endroit
-    const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
-    return v - Math.floor(v);
-  };
-  const pop = (k) => 1 + 2.4 * (clamp(k, 0, 1) - 1) ** 3 + 1.4 * (clamp(k, 0, 1) - 1) ** 2;   // 0 → 1 avec un petit élan
-  const mirror = (half) => [...half, ...half.slice().reverse().map(([x, y]) => [-x, y])];
-  function disc(g, x, y, rx, ry = rx, a = 0) {
-    g.beginPath();
-    g.ellipse(x, y, Math.max(0, rx), Math.max(0, ry), a, 0, TAU);
-    g.fill();
-  }
-
-  /* Dessins préparés une fois pour toutes, à la netteté de l'écran. (ax, ay) :
-     le point du dessin qui se posera à l'origine. */
-  const images = {};
-  function image(name, w, h, ax, ay, paint, zoom = 1.5) {
-    const k = Math.min(3, Math.ceil(devicePixelRatio || 1) * zoom), key = name + "@" + k;
-    if (images[key]) return images[key];
-    const c = images[key] = document.createElement("canvas"), g = c.getContext("2d");
-    c.width = Math.ceil(w * k);
-    c.height = Math.ceil(h * k);
-    Object.assign(c, { w, h, ax, ay });
-    g.scale(k, k);
-    g.translate(ax, ay);
-    g.imageSmoothingQuality = "high";
-    paint(g);
-    return c;
-  }
-  const stamp = (g, c) => g.drawImage(c, -c.ax, -c.ay, c.w, c.h);
-
-  /* Ombre à la craie, posée sur ce qui est déjà dessiné. */
+  /* Ombres à la craie : couleur et force. */
   const CHALK = {
     egg: [[62, 40, 92], 0.42], down: [[172, 92, 14], 0.42], fur: [[128, 98, 104], 0.4],
     gold: [[120, 62, 10], 0.5], ribbon: [[92, 20, 60], 0.3], feather: [[112, 128, 170], 0.3],
     petal: [[90, 60, 110], 0.25],
   };
-  const powders = {};
-  function chalk(name) {
-    const [rgb, force] = CHALK[name];
-    return powders[name] || (powders[name] = powder(rgb, (u, v) => force * shade(u, v) + grain(u, v), 96));
-  }
-  function shadeOn(g, name, x, y, w, h) {
-    g.save();
-    g.globalCompositeOperation = "source-atop";
-    g.drawImage(chalk(name), x, y, w, h);
-    g.restore();
-  }
 
   /* ---------------- Herbe & pâquerettes ----------------
      Chaque surface porte deux rangs de touffes, entre lesquels les œufs se
@@ -110,7 +67,6 @@
 
   function lay(s) {
     Object.assign(s, {
-      nav: !!s.el && s.el.matches(".nav"),
       age: 0,                                 // depuis que la carte est à l'écran : l'herbe pousse
       tufts: [[], []], flowers: [],
       bend: new Float32Array(2), push: new Float32Array(2), lean: new Float32Array(2), stir: 0,
@@ -190,7 +146,7 @@
       disc(g, 0, -r * 0.05, r * 0.36);
       g.fillStyle = "#ffdf7a";
       disc(g, -r * 0.08, -r * 0.14, r * 0.2, r * 0.18);
-      shadeOn(g, "petal", -r * 1.1, -r * 1.1, r * 2.2, r * 2.2);
+      shadeOn(g, CHALK.petal, -r * 1.1, -r * 1.1, r * 2.2, r * 2.2);
     });
   }
 
@@ -385,7 +341,7 @@
 
   /* ombre et reflet : ils restent en place quand l'œuf tourne */
   const eggLight = () => image("lumière", 36, 36, 18, 18, (g) => {
-    g.drawImage(chalk("egg"), -EGG * LONG, -EGG * LONG, EGG * LONG * 2, EGG * LONG * 2);
+    g.drawImage(chalk(CHALK.egg), -EGG * LONG, -EGG * LONG, EGG * LONG * 2, EGG * LONG * 2);
     const glow = g.createRadialGradient(-5.3, -7.8, 0, -5.3, -7.8, 10.6);
     glow.addColorStop(0, "rgba(255,255,255,0.38)");
     glow.addColorStop(1, "rgba(255,255,255,0)");
@@ -429,7 +385,7 @@
       g.lineJoin = "round";
       g.stroke();
       g.restore();
-      shadeOn(g, "egg", -EGG * 1.1, -EGG * 1.4, EGG * 2.2, EGG * 2.8);
+      shadeOn(g, CHALK.egg, -EGG * 1.1, -EGG * 1.4, EGG * 2.2, EGG * 2.8);
     });
   }
 
@@ -466,7 +422,6 @@
      Un œuf roule comme un vrai : son centre de gravité monte et descend selon le
      côté sur lequel il repose, alors il se balance, puis l'herbe l'arrête. */
   const eggs = [], shells = [], bits = [], chicks = [];
-  let held = null;                            // œuf ou poussin en main
 
   const HEART = (() => {                      // centre de gravité, un peu plus bas que le milieu
     let sum = 0, all = 0;
@@ -479,10 +434,6 @@
     for (const [x, y] of SHELL) low = Math.max(low, x * s + (y - HEART) * c);
     return low;
   }
-  /* ce qui est posé reste sur sa carte, même si la fenêtre rétrécit */
-  const within = (o) => clamp(o.u, 14, o.s.edgeR - o.s.edgeL - 14);
-  /* le bas de ce qui est posé : au ras de l'arête sur une carte, dans l'herbe au sol */
-  const floorY = (s, x) => baseY(s, x) - (s.el ? 1 : 7);
   const fragile = () => clamp(H * 0.22, 140, 240);                  // hauteur de chute qui casse
 
   function layEgg(o) {
@@ -494,16 +445,6 @@
     for (let i = 0; i < 9 && others.includes(e.paint); i++) e.paint = (e.paint + 5) % PAINTS.length;
     eggs.push(e);
     return e;
-  }
-  /* n'y a-t-il ni texte ni bouton juste au-dessus d'une carte, à cet endroit ? */
-  function clear(s, u, half, high) {
-    let block = s.el;
-    while (block && block.parentElement && !block.parentElement.matches("section")) block = block.parentElement;
-    const above = block && block.previousElementSibling;
-    if (!above) return true;
-    const range = document.createRange(), x = s.edgeL + u, y = baseY(s, x) - stage.at({ clientX: 0, clientY: 0 })[1];
-    range.selectNodeContents(above);
-    return [...range.getClientRects()].every((r) => r.right < x - half || r.left > x + half || r.bottom < y - high || r.top > y);
   }
   /* place libre sur une surface, loin des bords et de ce qui s'y trouve déjà */
   function spotOn(s, apart = 64) {
@@ -522,17 +463,6 @@
       const u = spotOn(s, 120), tilt = Math.random() < 0.6 ? rand(1.2, 1.9) : rand(0.1, 0.9);
       if (u !== null) layEgg({ s, u, rot: tilt * pick([-1, 1]), size: 0, still: true });
     }
-  }
-
-  function landing(x, y0, y1) {               // première surface rencontrée entre deux hauteurs
-    let hit = null, top = Infinity;
-    for (const s of surfaces) {
-      const edge = s.el ? s.round * 0.5 : -99;
-      if (s.nav || !s.live || s.alpha < 0.9 || x < s.edgeL + edge || x > s.edgeR - edge) continue;
-      const y = floorY(s, x);
-      if (y < top && y1 >= y && (y0 <= y + 2 || !s.el)) { hit = s; top = y; }
-    }
-    return hit;
   }
 
   function fly(e, dt) {
@@ -584,7 +514,7 @@
     for (const e of [...eggs]) {
       if (e.s && !surfaces.includes(e.s)) { eggs.splice(eggs.indexOf(e), 1); continue; }   // carte disparue
       e.size += (1 - e.size) * ease(0.1, dt);
-      if (e === held) continue;
+      if (e === hand.held) continue;
       e.busy = !e.s || !e.still || e.hatch > 0 || e.size < 0.98;
       if (!e.s) { fly(e, dt); continue; }
       if (e.still) e.u = within(e);
@@ -627,7 +557,7 @@
       });
     }
     chicks.push({
-      paint: e.paint, s: e.s, u: e.u, x: e.x, y: e.y, vx: 0, vy: -3.4, up: 5,
+      paint: e.paint, s: e.s, u: e.u, x: e.x, y: e.y, vx: 0, vy: -3.4, up: 5, grip: 17,
       age: 0, size: 0.5, yaw: 0, pitch: 0, toYaw: 0, toPitch: 0, run: 0, sit: 0, dip: 0, flap: 0,
       blink: 40, pace: rand(1.9, 2.8), heed: 0, going: false, goal: null, act: "", wait: 60, busy: true,
     });
@@ -717,7 +647,7 @@
         g.stroke();
       }
       g.globalAlpha = 1;
-      shadeOn(g, "down", -r * 1.05, -r * 1.05, r * 2.1, r * 2.1);
+      shadeOn(g, CHALK.down, -r * 1.05, -r * 1.05, r * 2.1, r * 2.1);
     });
   }
 
@@ -832,7 +762,7 @@
     const awake = ptr.inside && time - lastMove < 6000;
     /* chacun sa place, de part et d'autre de la souris, le plus proche devant */
     const rank = { [-1]: 0, 1: 0 };
-    const pack = chicks.filter((c) => c.s === ground && !c.leaving && c !== held);
+    const pack = chicks.filter((c) => c.s === ground && !c.leaving && c !== hand.held);
     for (const c of pack.sort((a, b) => Math.abs(a.u - ptr.x) - Math.abs(b.u - ptr.x))) {
       const spot = (side) => ptr.x + side * (24 + 27 * rank[side]);
       let side = c.u < ptr.x ? -1 : 1;
@@ -847,7 +777,7 @@
       c.blink -= dt;
       if (c.blink < -7) c.blink = rand(80, 320);
       if (c.s && !surfaces.includes(c.s)) c.s = null;
-      if (c === held || !c.s) hover(c, dt);
+      if (c === hand.held || !c.s) hover(c, dt);
       else if (c.s.el || c.age < 70) wake(c, dt);
       else roam(c, dt, awake);
       c.yaw += (c.toYaw - c.yaw) * ease(0.17, dt);
@@ -875,7 +805,7 @@
   function hover(c, dt) {                     // en l'air : il bat des ailes et descend doucement
     c.flap = 0.5 + 0.5 * Math.sin(time * 0.05 + c.pace);
     c.sit = c.dip = 0;
-    if (c === held) return;
+    if (c === hand.held) return;
     c.vy = Math.min(c.vy + 0.42 * dt, 3.1);
     c.vx *= Math.pow(0.99, dt);
     c.x = clamp(c.x + c.vx * dt, 14, W - 14);
@@ -960,19 +890,19 @@
     g.fillStyle = "#e9a9a4";
     softPath(g, mirror([[0.05, -0.25], [0.13, -0.7], [0.19, -1.15], [0.14, -1.65], [0.02, -1.95]].map(([x, y]) => [x * FUR, y * FUR])));
     g.fill();
-    shadeOn(g, "fur", -FUR * 0.5, -FUR * 2.3, FUR, FUR * 2.4);
+    shadeOn(g, CHALK.fur, -FUR * 0.5, -FUR * 2.3, FUR, FUR * 2.4);
   });
   const headImage = () => image("lapin", FUR * 2.4, FUR * 2.4, FUR * 1.2, FUR * 1.2, (g) => {
     g.fillStyle = "#f3eadf";
     furry(g, [[0.24, -0.9], [0.68, -0.74], [0.93, -0.28], [1.05, 0.22], [0.94, 0.66], [0.54, 0.94], [0.18, 0.98]], 0.06);
-    shadeOn(g, "fur", -FUR * 1.05, -FUR * 1.05, FUR * 2.1, FUR * 2.1);
+    shadeOn(g, CHALK.fur, -FUR * 1.05, -FUR * 1.05, FUR * 2.1, FUR * 2.1);
   });
   const chestImage = () => image("poitrail", FUR * 2.2, FUR * 2.4, FUR * 1.1, FUR * 0.2, (g) => {
     g.fillStyle = "#e9ddd0";
     furry(g, [[0.2, 0], [0.56, 0.12], [0.76, 0.7], [0.9, 1.5], [0.6, 2]], 0.05);
     g.fillStyle = "#fbf5ec";
     disc(g, 0, FUR * 0.75, FUR * 0.36, FUR * 0.6);
-    shadeOn(g, "fur", -FUR, -FUR * 0.1, FUR * 2, FUR * 2.1);
+    shadeOn(g, CHALK.fur, -FUR, -FUR * 0.1, FUR * 2, FUR * 2.1);
   });
   function drawRabbit(g, b) {
     const R = FUR, s = Math.sin(b.yaw), co = Math.cos(b.yaw);
@@ -1066,7 +996,7 @@
     b.x = b.s.edgeL + (b.u = within(b));
     b.y = baseY(b.s, b.x);
     const dx = ptr.x - b.x, dy = ptr.y - b.y + 27, d = Math.hypot(dx, dy);
-    if (b.to && ptr.inside && (d < 56 || (d < 150 && Math.hypot(sweep.x, sweep.y) > 16))) {
+    if (b.to && ptr.inside && (d < 56 || (d < 150 && Math.hypot(hand.sweep.x, hand.sweep.y) > 16))) {
       Object.assign(b, { to: 0, act: "hide", calm: false });       // on l'a vu !
     } else if (b.wait <= 0) {
       if (b.act === "ears") Object.assign(b, { act: "look", to: 1, wait: rand(420, 900) });
@@ -1101,7 +1031,7 @@
      Les cloches reviennent de Rome : elle passe au-dessus de l'herbe et y dépose
      quelques œufs. Origine : le nœud, où elle est suspendue. */
   const BELL = 40;
-  const bell = { on: false, x: 0, y: 0, vx: 0, vy: 0, swing: 0, spin: 0, beat: 0, from: -1, route: [], wait: 0, timer: 150 };
+  const bell = { fixed: true, on: false, x: 0, y: 0, vx: 0, vy: 0, swing: 0, spin: 0, beat: 0, from: -1, route: [], wait: 0, timer: 150 };
   const bellImage = () => image("cloche", BELL * 1.3, BELL * 1.25, BELL * 0.65, BELL * 0.55, (g) => {
     const S = BELL;
     const curve = (pts) => { for (const [a, b, x, y] of pts) g.quadraticCurveTo(a * S, b * S, x * S, y * S); };
@@ -1131,7 +1061,7 @@
     g.fillStyle = glow;
     g.fillRect(-S, -S, 2 * S, 2 * S);
     g.restore();
-    shadeOn(g, "gold", -S * 0.58, -S * 0.55, S * 1.16, S * 1.16);
+    shadeOn(g, CHALK.gold, -S * 0.58, -S * 0.55, S * 1.16, S * 1.16);
   });
   const bowImage = () => image("nœud", BELL * 1.1, BELL * 0.9, BELL * 0.55, BELL * 0.3, (g) => {
     const both = (color, pts) => {
@@ -1143,7 +1073,7 @@
     both("#c95a88", [[0.08, -0.01], [0.22, -0.09], [0.31, -0.04], [0.22, 0.04]]);
     g.fillStyle = "#f7a3c4";
     disc(g, 0, 0, BELL * 0.1, BELL * 0.095);
-    shadeOn(g, "ribbon", -BELL * 0.5, -BELL * 0.3, BELL, BELL * 0.9);
+    shadeOn(g, CHALK.ribbon, -BELL * 0.5, -BELL * 0.3, BELL, BELL * 0.9);
   });
   const wingImage = () => image("aile", BELL * 1.2, BELL * 1.4, BELL * 0.08, BELL * 0.8, (g) => {   // l'épaule est à l'origine
     const S = BELL;
@@ -1159,7 +1089,7 @@
       g.fillStyle = color;
       feather(len, turn, w);
     }
-    shadeOn(g, "feather", 0, -S * 0.8, S * 1.05, S * 1.3);
+    shadeOn(g, CHALK.feather, 0, -S * 0.8, S * 1.05, S * 1.3);
   });
   function drawBell(g) {
     const S = BELL, flap = Math.sin(bell.beat);
@@ -1311,14 +1241,7 @@
     g.restore();
   }
 
-  /* ---------------- Souris & doigt ----------------
-     À la souris : attraper un œuf ou un poussin, ou cliquer. Au doigt, seulement
-     un appui, pour ne jamais gêner le défilement de la page. */
-  let press = null, under = null, hand = "";
-  const sweep = { x: 0, y: 0 };               // vitesse de la souris, moyennée sur quelques images
-  const CLICKABLE = "a, button, input, textarea";
-  const over = (el) => !!(el && el.closest && el.closest(CLICKABLE));
-
+  /* ---------------- Souris & doigt ---------------- */
   function thingAt(x, y) {
     if (bell.on && Math.hypot(x - bell.x, y - bell.y - BELL * 0.5) < 32) return bell;
     let best = null, near = 1;
@@ -1332,49 +1255,14 @@
     else if (chicks.includes(o)) { if (o.s) { o.vy = -4.2; o.act = "hop"; } }
     else if (eggs.includes(o) && o.s) { o.hatch = 1; o.still = true; }
   }
-
-  addEventListener("pointermove", (e) => {
-    under = e.target;
-    if (press) press.far = Math.max(press.far, Math.hypot(e.clientX - press.x, e.clientY - press.y));
-  }, { passive: true });
-  addEventListener("pointerdown", (e) => {
-    if (!stage.on || e.button !== 0 || held || over(e.target)) return;
-    const [x, y] = stage.at(e), o = thingAt(x, y);
-    if (!o) return;
-    press = { o, x: e.clientX, y: e.clientY, far: 0, at: performance.now() };
-    if (e.pointerType === "touch") return;
-    e.preventDefault();
-    if (o === bell) return;
-    press.from = { s: o.s, u: o.u };
-    Object.assign(o, { s: null, vx: 0, vy: 0, busy: true });
-    ptr.x = x;                                // elle peut n'avoir pas bougé avant
-    ptr.y = y;
-    held = o;
-    canvas.classList.add("holding");          // l'objet tenu passe devant la nav
-  });
-  function release(e) {
-    const p = press, o = held;
-    press = held = null;
-    canvas.classList.remove("holding");
-    if (!p) return;
-    const click = e && e.type === "pointerup" && p.far < 6;
-    if (click && p.from && p.from.s && surfaces.includes(p.from.s)) Object.assign(o, p.from);     // reposé où il était
-    else if (o) {
-      const vx = clamp(sweep.x * 0.5, -14, 14), vy = clamp(sweep.y * 0.5, -13, 6);
-      Object.assign(o, { vx, vy, peak: o.y, still: false, spin: vx * 0.02 });
-    }
-    if (click && (p.from || performance.now() - p.at < 500)) poke(p.o);
+  function drop(o, vx, vy) {
+    Object.assign(o, { vx, vy, peak: o.y, still: false, spin: vx * 0.02 });
   }
-  for (const end of ["pointerup", "pointercancel", "blur"]) addEventListener(end, release);
-  for (const type of ["selectstart", "mousedown"]) addEventListener(type, (e) => { if (held || (press && type === "selectstart")) e.preventDefault(); });
-
-  function carry(dt) {                        // l'objet tenu suit la souris
-    for (const k of ["x", "y"]) sweep[k] += (ptr["v" + k] / Math.max(dt, 0.2) - sweep[k]) * ease(0.3, dt);
+  function hold(dt) {                         // l'objet tenu se penche dans le mouvement
+    carry(dt);
+    const { held, sweep } = hand;
     if (!held) return;
-    const chick = chicks.includes(held), k = ease(0.34, dt);
-    held.x += (ptr.x - held.x) * k;
-    held.y += (ptr.y + (chick ? 17 : 0) - held.y) * k;
-    if (chick) {
+    if (chicks.includes(held)) {
       held.vx = 0;
       held.toYaw = clamp(sweep.x * 0.08, -1, 1);
       held.toPitch = -0.1;
@@ -1382,10 +1270,6 @@
       const rot = Math.atan2(Math.sin(held.rot), Math.cos(held.rot));
       held.rot = rot + (clamp(sweep.x * 0.03, -0.6, 0.6) - rot) * ease(0.12, dt);
     }
-  }
-  function cursor() {
-    const now = held ? "grabbing" : ptr.inside && !over(under) && thingAt(ptr.x, ptr.y) ? "grab" : "";
-    if (now !== hand) document.documentElement.dataset.hand = hand = now;
   }
 
   /* ---------------- À chaque image ---------------- */
@@ -1404,7 +1288,7 @@
     nextBreeze(dt, now);
     if (ptr.inside && (ptr.vx || ptr.vy)) lastMove = now;
     for (const s of surfaces) if (s.live) sway(s, dt);
-    carry(dt);
+    hold(dt);
     moveEggs(dt);
     moveChicks(dt);
     moveBits(dt);
@@ -1419,20 +1303,16 @@
 
   const drawThing = (g, o) => (o.pace ? drawChick : o.heavy ? drawEgg : o.bit ? drawBit : o.hare ? drawRabbit : drawShell)(g, o);
   /* Ce qui bouge est redessiné à chaque image. La brise, elle, se contente de 20
-     images par seconde, une seule surface à la fois : moins si l'appareil peine, et
-     rien pendant un défilement, qui a besoin de tout le processeur. */
-  let breeze = null, pace = 1, scrolled = -1e9;
-  addEventListener("scroll", () => { scrolled = performance.now(); }, { passive: true });
+     images par seconde, une seule surface à la fois. */
+  let breeze = null;
   function nextBreeze(dt, now) {
-    pace += (dt - pace) * 0.03;               // durée d'une image, en 60es de seconde
+    const wait = 46 * stage.patience(dt, now);
     breeze = null;
-    if (now - scrolled < 160) return;
-    const wait = 46 * Math.max(1, pace / 1.25) ** 2;
     for (const s of surfaces) {
       if (s.live && now - s.at > (s.nav ? 2 : 1) * wait && !(breeze && breeze.at < s.at)) breeze = s;
     }
   }
-  function stale(s, now) {
+  function stale(s) {
     return s.live && (s === breeze || s.stir > 0 || s.age < 140 || s.things.some((o) => o.busy));
   }
   function paint(s) {
@@ -1444,25 +1324,8 @@
     drawFlowers(s, true);
     if (s.el) trim(s);
   }
-  /* Le sol a donc son propre calque, sous le grand canvas. */
-  const sod = document.createElement("canvas"), SOD = 88;
-  sod.id = "decor-ground";
-  sod.setAttribute("aria-hidden", "true");
-  sod.style.height = SOD + "px";
-  canvas.before(sod);
-  ground.g = sod.getContext("2d");
-  function drawGround(now) {
-    const { g } = ground, k = canvas.width / W, h = Math.round(SOD * k);
-    if (sod.width !== canvas.width || sod.height !== h) { sod.width = canvas.width; sod.height = h; }
-    else if (!stale(ground, now)) return;
-    ground.at = now;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.clearRect(0, 0, sod.width, h);
-    g.setTransform(k, 0, 0, k, 0, h - H * k);
-    paint(ground);
-  }
-  function draw(dt, now) {
-    drawGround(now);
+  function draw() {
+    const { held } = hand;
     for (const o of [...eggs, ...chicks, ...bits]) if (!o.s && o !== held) drawThing(ctx, o);
     if (bell.on) drawBell(ctx);
     for (const f of flies) drawFly(ctx, f);
@@ -1470,11 +1333,9 @@
   }
 
   function reset() {
-    held = press = null;
     eggs.length = shells.length = bits.length = chicks.length = flies.length = 0;
     Object.assign(bell, { on: false, timer: 150 });
     Object.assign(rabbit, { s: null, up: 0, to: 0, wait: 330 });
-    document.documentElement.dataset.hand = hand = "";
     for (const s of surfaces) {
       s.age = 0;
       s.stocked = false;

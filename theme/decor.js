@@ -19,8 +19,18 @@
      room(s)               place à garder au-dessus de l'arête d'une carte
      stale(s, now)         faut-il redessiner cette carte ?
      paint(s)              la dessiner, dans s.g
-     draw(dt, now)         dessiner le grand canvas
+     draw(dt, now)         dessiner le grand canvas ; false s'il est resté vide
      reset()               tout enlever : le visiteur a coupé le décor
+
+   S'il en a besoin :
+     below(s)              place à garder sous l'arête d'une carte
+     soil: {high, floor}   le sol a son propre canvas, haut de high px ; les objets
+                           se posent à floor px du bas
+     thingAt(x, y)         l'objet à cet endroit : il s'attrape et se clique
+     grab(o, x, y)         on vient de le prendre là
+     poke(o)               clic ou appui sur un objet
+     drop(o, vx, vy)       objet lâché, avec l'élan de la souris
+     tap(x, y)             clic ou appui sur la page, à côté de tout
    ============================================================ */
 function decor(theme) {
   "use strict";
@@ -28,12 +38,33 @@ function decor(theme) {
   const STORE = theme.name + "-off";
   const FINE = matchMedia("(pointer: fine)").matches;
 
+  /* ---------------- Outils ---------------- */
+  const TAU = Math.PI * 2;
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const pick = (list) => list[Math.floor(Math.random() * list.length)];
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const mix = (a, b, k) => a + (b - a) * k;
+  const ease = (k, dt) => 1 - Math.pow(1 - k, dt);          // même douceur à 60 et à 120 images/s
+  const hash = (a, b) => {                                  // hasard fixe : toujours le même au même endroit
+    const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  const pop = (k) => 1 + 2.4 * (clamp(k, 0, 1) - 1) ** 3 + 1.4 * (clamp(k, 0, 1) - 1) ** 2;   // 0 → 1 avec un petit élan
+
   /* ---------------- DOM ---------------- */
   const canvas = document.createElement("canvas");
   canvas.id = "decor";
   canvas.setAttribute("aria-hidden", "true");
   document.body.appendChild(canvas);
   const ctx = canvas.getContext("2d");
+
+  const soil = theme.soil && document.createElement("canvas");
+  if (soil) {
+    soil.id = "decor-ground";
+    soil.setAttribute("aria-hidden", "true");
+    soil.style.height = theme.soil.high + "px";
+    canvas.before(soil);
+  }
 
   /* Le décor des cartes vit dans la page, sur un petit canvas par carte, et
      défile avec elle. Dessiné sur le grand canvas, il courait après les cartes :
@@ -65,7 +96,7 @@ function decor(theme) {
     localStorage.setItem(STORE, enabled ? "0" : "1");
     if (!enabled) {
       theme.reset();
-      canvas.classList.remove("holding");
+      letGo();
       ctx.clearRect(0, 0, W, H);
     }
     syncBtn();
@@ -109,7 +140,8 @@ function decor(theme) {
     if (el) layer.el.appendChild(cv);
     const s = {
       el, cap,                                         // carte ; hauteur visée du décor
-      cv, layer, g: el ? cv.getContext("2d") : ctx,
+      nav: !!el && el.matches(".nav"),
+      cv, layer, g: (cv || soil || canvas).getContext("2d"),
       px: 0, py: 0, tilt: 0, at: -Infinity,            // petit canvas : place, date du dessin
       fade: "", veil: 0, was: 0,                       // opacité ; voile derrière la nav
       edgeL: 0, edgeR: 0, y0: 0, slope: 0, round: 0,   // arête et rayon des coins
@@ -224,6 +256,32 @@ function decor(theme) {
     return s.y0 + (x - s.edgeL) * s.slope + drop;
   }
 
+  /* ---------------- Ce qui se pose sur une surface ----------------
+     Un objet posé garde sa surface (s) et sa distance au bord gauche (u). */
+  const floorY = (s, x) => baseY(s, x) - (s.el || !soil ? 1 : theme.soil.floor);
+  const within = (o) => clamp(o.u, 14, o.s.edgeR - o.s.edgeL - 14);   // reste sur sa carte, même si la fenêtre rétrécit
+
+  function landing(x, y0, y1) {               // première surface rencontrée entre deux hauteurs
+    let hit = null, top = Infinity;
+    for (const s of surfaces) {
+      const edge = s.el ? s.round * 0.5 : -99;
+      if (s.nav || !s.live || s.alpha < 0.9 || x < s.edgeL + edge || x > s.edgeR - edge) continue;
+      const y = floorY(s, x);
+      if (y < top && y1 >= y && (y0 <= y + 2 || !s.el)) { hit = s; top = y; }
+    }
+    return hit;
+  }
+  /* n'y a-t-il ni texte ni bouton juste au-dessus d'une carte, à cet endroit ? */
+  function clear(s, u, half, high) {
+    let block = s.el;
+    while (block && block.parentElement && !block.parentElement.matches("section")) block = block.parentElement;
+    const above = block && block.previousElementSibling;
+    if (!above) return true;
+    const range = document.createRange(), x = s.edgeL + u, y = baseY(s, x) - OY;
+    range.selectNodeContents(above);
+    return [...range.getClientRects()].every((r) => r.right < x - half || r.left > x + half || r.bottom < y - high || r.top > y);
+  }
+
   /* ---------------- Craie ----------------
      Le trait commun des thèmes : des aplats mats, grenus, ombrés du côté droit. */
   const RAND = Array.from({ length: 1024 }, Math.random);
@@ -261,6 +319,43 @@ function decor(theme) {
     for (let i = 1; i <= p.length; i++) g.quadraticCurveTo(...p[i % p.length], ...mid(i));
     g.closePath();
   }
+  const mirror = (half) => [...half, ...half.slice().reverse().map(([x, y]) => [-x, y])];
+  function disc(g, x, y, rx, ry = rx, a = 0) {
+    g.beginPath();
+    g.ellipse(x, y, Math.max(0, rx), Math.max(0, ry), a, 0, TAU);
+    g.fill();
+  }
+
+  /* Dessins préparés une fois pour toutes, à la netteté de l'écran. (ax, ay) :
+     le point du dessin qui se posera à l'origine. */
+  const images = {};
+  function image(name, w, h, ax, ay, paint, zoom = 1.5) {
+    const k = Math.min(3, Math.ceil(devicePixelRatio || 1) * zoom), key = name + "@" + k;
+    if (images[key]) return images[key];
+    const c = images[key] = document.createElement("canvas"), g = c.getContext("2d");
+    c.width = Math.ceil(w * k);
+    c.height = Math.ceil(h * k);
+    Object.assign(c, { w, h, ax, ay });
+    g.scale(k, k);
+    g.translate(ax, ay);
+    g.imageSmoothingQuality = "high";
+    paint(g);
+    return c;
+  }
+  const stamp = (g, c) => g.drawImage(c, -c.ax, -c.ay, c.w, c.h);
+
+  /* Ombre à la craie, posée sur ce qui est déjà dessiné. tone : [couleur, force]. */
+  const powders = new Map();
+  function chalk(tone) {
+    if (!powders.has(tone)) powders.set(tone, powder(tone[0], (u, v) => tone[1] * shade(u, v) + grain(u, v), 96));
+    return powders.get(tone);
+  }
+  function shadeOn(g, tone, x, y, w, h) {
+    g.save();
+    g.globalCompositeOperation = "source-atop";
+    g.drawImage(chalk(tone), x, y, w, h);
+    g.restore();
+  }
 
   /* ---------------- Pointeur ---------------- */
   const ptr = { x: -999, y: -999, px: -999, py: -999, vx: 0, vy: 0, inside: false };
@@ -274,6 +369,67 @@ function decor(theme) {
   addEventListener("pointerup", (e) => { if (e.pointerType !== "mouse") ptr.inside = false; });
   addEventListener("pointercancel", () => { ptr.inside = false; });
   addEventListener("blur", () => { ptr.inside = false; });
+
+  /* ---------------- Main ----------------
+     À la souris : attraper un objet, ou cliquer. Au doigt, seulement un appui, pour
+     ne jamais gêner le défilement de la page. */
+  const hand = { held: null, sweep: { x: 0, y: 0 } };        // objet tenu ; vitesse de la souris, moyennée sur quelques images
+  let press = null, under = null, shown = "";
+  const over = (el) => !!(el && el.closest && el.closest("a, button, input, textarea"));
+
+  function release(e) {
+    const p = press, o = hand.held;
+    press = hand.held = null;
+    canvas.classList.remove("holding");
+    if (!p) return;
+    const click = e && e.type === "pointerup" && p.far < 6;
+    if (click && p.from && p.from.s && surfaces.includes(p.from.s)) Object.assign(o, p.from);     // reposé où il était
+    else if (o) theme.drop(o, clamp(hand.sweep.x * 0.5, -14, 14), clamp(hand.sweep.y * 0.5, -13, 6));
+    if (!click || !(p.from || performance.now() - p.at < 500)) return;
+    if (p.o) theme.poke(p.o);
+    else theme.tap(...at(e));
+  }
+  if (theme.thingAt) {
+    addEventListener("pointermove", (e) => {
+      under = e.target;
+      if (press) press.far = Math.max(press.far, Math.hypot(e.clientX - press.x, e.clientY - press.y));
+    }, { passive: true });
+    addEventListener("pointerdown", (e) => {
+      if (!enabled || e.button !== 0 || hand.held || over(e.target)) return;
+      const [x, y] = at(e), o = theme.thingAt(x, y);
+      if (!o && !theme.tap) return;
+      press = { o, x: e.clientX, y: e.clientY, far: 0, at: performance.now() };
+      if (!o || e.pointerType === "touch") return;
+      e.preventDefault();
+      if (o.fixed) return;                    // il se clique, mais ne s'attrape pas
+      press.from = { s: o.s, u: o.u };
+      Object.assign(o, { s: null, vx: 0, vy: 0, busy: true });
+      ptr.x = x;                              // elle peut n'avoir pas bougé avant
+      ptr.y = y;
+      hand.held = o;
+      if (theme.grab) theme.grab(o, x, y);
+      canvas.classList.add("holding");        // l'objet tenu passe devant la nav
+    });
+    for (const end of ["pointerup", "pointercancel", "blur"]) addEventListener(end, release);
+    for (const type of ["selectstart", "mousedown"]) addEventListener(type, (e) => { if (hand.held || (press && press.o && type === "selectstart")) e.preventDefault(); });
+  }
+  function carry(dt) {                        // l'objet tenu suit la souris ; grip : de combien il pend dessous
+    const { held, sweep } = hand, k = ease(0.34, dt);
+    for (const c of ["x", "y"]) sweep[c] += (ptr["v" + c] / Math.max(dt, 0.2) - sweep[c]) * ease(0.3, dt);
+    if (!held) return;
+    held.x += (ptr.x - held.x) * k;
+    held.y += (ptr.y + (held.grip || 0) - held.y) * k;
+  }
+  function cursor() {
+    const o = !hand.held && ptr.inside && !over(under) && theme.thingAt(ptr.x, ptr.y);
+    const now = hand.held ? "grabbing" : o ? o.hand || "grab" : "";
+    if (now !== shown) document.documentElement.dataset.hand = shown = now;
+  }
+  function letGo() {
+    press = hand.held = null;
+    canvas.classList.remove("holding");
+    if (shown) document.documentElement.dataset.hand = shown = "";
+  }
 
   /* ---------------- Dessin des cartes ----------------
      La nav est translucide : le décor arrêté derrière s'estompe pour que les
@@ -301,7 +457,7 @@ function decor(theme) {
     const top = Math.min(s.y0, s.y0 + tilt), room = theme.room(s);
     const x = s.edgeL - layer.x, y = top - layer.y;
     const w = Math.ceil((wide + 2 * side + 1) * dpr);
-    const h = Math.ceil((room + Math.abs(tilt) + s.round * 0.4 + 5) * dpr);
+    const h = Math.ceil((room + Math.abs(tilt) + Math.max(s.round * 0.4 + 5, theme.below ? theme.below(s) : 0)) * dpr);
 
     const fade = (s.alpha * behindNav(s, dt)).toFixed(2);
     if (s.fade !== fade) cv.style.opacity = s.fade = fade;
@@ -327,8 +483,30 @@ function decor(theme) {
     theme.paint(s);
   }
 
+  /* Le sol, s'il a son canvas, est calé en bas de l'écran. */
+  function paintSoil(now) {
+    const { g } = ground, k = canvas.width / W, h = Math.round(theme.soil.high * k);
+    if (soil.width !== canvas.width || soil.height !== h) { soil.width = canvas.width; soil.height = h; }
+    else if (!theme.stale(ground, now)) return;
+    ground.at = now;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, soil.width, h);
+    g.setTransform(k, 0, 0, k, 0, h - H * k);
+    theme.paint(ground);
+  }
+
+  /* Le vent, lui, n'a pas besoin de toutes les images. De combien allonger l'attente
+     entre deux dessins : plus si l'appareil peine, et sans fin pendant un défilement,
+     qui a besoin de tout le processeur. À appeler une fois par image. */
+  let pace = 1, scrolled = -1e9;
+  addEventListener("scroll", () => { scrolled = performance.now(); }, { passive: true });
+  function patience(dt, now) {
+    pace += (dt - pace) * 0.03;               // durée d'une image, en 60es de seconde
+    return now - scrolled < 160 ? Infinity : Math.max(1, pace / 1.25) ** 2;
+  }
+
   /* ---------------- Boucle ---------------- */
-  let last = performance.now();
+  let last = performance.now(), blank = false;
   function frame(now) {
     requestAnimationFrame(frame);
     if (!enabled || document.hidden) { last = now; return; }
@@ -354,8 +532,10 @@ function decor(theme) {
     theme.step(dt, now);
 
     for (const s of surfaces) if (s.el) paintPanel(s, now, dt);
-    ctx.clearRect(0, 0, W, H);
-    theme.draw(dt, now);
+    if (soil) paintSoil(now);
+    if (!blank) ctx.clearRect(0, 0, W, H);
+    const empty = theme.draw(dt, now) === false;
+    if (empty !== blank) canvas.style.visibility = (blank = empty) ? "hidden" : "";       // même vide, un si grand calque coûte
   }
 
   /* langue, polices, rotation de l'écran… : la rangée du haut peut changer */
@@ -364,6 +544,8 @@ function decor(theme) {
 
   return {
     canvas, ctx, ptr, surfaces, ground, baseY, at, FINE, get on() { return enabled; },
-    noise, smooth, grain, shade, powder, softPath,
+    TAU, rand, pick, clamp, mix, ease, hash, pop,
+    floorY, within, landing, clear, hand, carry, cursor, letGo, patience,
+    noise, smooth, grain, shade, powder, softPath, mirror, disc, image, stamp, chalk, shadeOn,
   };
 }
