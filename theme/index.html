@@ -194,8 +194,9 @@
                   <g data-lat="0.25">
                     <path class="bouche" d="M0 7V20M-14 22q8 10 14-2q6 12 14 2"/>
                     <path class="truffe" d="M0-8Q14.4-8 10.4 0 6.3 8 0 8-6.3 8-10.4 0-14.4-8 0-8z"/>
-                    <path class="moustaches" d="M-40 9q-29-10-52-14M-40 17q-29-2-52 5M-40 26q-29 7-52 23M40 9q29-10 52-14M40 17q29-2 52 5M40 26q29 7 52 23"/>
                   </g>
+                  <path class="moustaches" data-lon="-0.42" data-lat="0.25" d="M0 9q-29-10-52-14M0 17q-29-2-52 5M0 26q-29 7-52 23"/>
+                  <path class="moustaches" data-lon="0.42" data-lat="0.25" d="M0 9q29-10 52-14M0 17q29-2 52 5M0 26q29 7 52 23"/>
                 </svg>
               </span>
               <img class="oeuf" src="/assets/theme-paques-oeuf.webp" alt="" width="64" height="40">
@@ -230,7 +231,7 @@
       const loin = Math.hypot(dx, dy) + 90, x = tourX * dx / loin, y = tourY * dy / loin;
       for (const trait of visage.children) {
         const lon = +trait.dataset.lon || 0, lat = +trait.dataset.lat;
-        trait.style.transform = `translate(${98 * Math.sin(lon + x)}px, ${98 * Math.sin(lat + y)}px)` + (lon && ` scaleX(${Math.cos(lon + x)})`);
+        trait.style.transform = `translate(${98 * Math.sin(lon + x)}px, ${98 * Math.sin(lat + y)}px) scaleX(${lon ? Math.cos(lon + x) : 1})`;
       }
       const carotte = visage.querySelector(".carotte path");
       if (!carotte) return;
