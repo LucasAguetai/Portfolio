@@ -14,6 +14,18 @@
 }
 #decor.holding { z-index: 120; }   /* un objet en main : devant tout */
 
+/* Le ciel du 14 juillet : derrière la page, juste devant son fond (.bg). */
+#decor-sky {
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 100vh;
+  min-height: 100%;       /* comme #decor : ils ont les mêmes repères */
+  pointer-events: none;
+  z-index: -1;
+}
+
 /* Le sol, quand un thème le dessine à part. */
 #decor-ground {
   position: fixed;
@@ -47,7 +59,7 @@ html[data-hand="tap"] * { cursor: pointer !important; }
   left: 0;
   will-change: transform;   /* chacun son calque : redessiner l'un ne touche pas la page */
 }
-html:not(.decorated) :is(.decor-layer, #decor-ground) { display: none; }
+html:not(.decorated) :is(.decor-layer, #decor-ground, #decor-sky) { display: none; }
 
 #decor-toggle {
   position: fixed;

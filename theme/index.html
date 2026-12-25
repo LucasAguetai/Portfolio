@@ -21,7 +21,7 @@
       padding: 24px;
     }
     .page-theme .terminal {
-      width: min(640px, 100%);
+      width: min(900px, 100%);
       transform: none;
     }
     .page-theme .terminal-body {
@@ -31,19 +31,22 @@
       text-wrap: balance;
     }
     .page-theme h1 {
-      margin: 0.7rem 0 4rem;
+      margin: 0.7rem 0 6.4rem;       /* le plus grand des personnages tient dessous */
       font-size: 1.4rem;
       font-weight: 600;
       line-height: 1.3;
       letter-spacing: -0.02em;
     }
 
+    /* trois thèmes par rangée, puis « Automatique » et « Aucun » côte à côte */
     .themes {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: repeat(6, 1fr);
       gap: 12px;
       list-style: none;
     }
+    .themes li { grid-column: span 3; }
+    .themes .decor { grid-column: span 2; }
     .theme {
       position: relative;
       display: block;
@@ -113,6 +116,29 @@
     .bouche, .moustaches { fill: none; stroke: #a9797a; stroke-width: 5; stroke-linecap: round; }
     .moustaches { stroke: rgba(255, 250, 243, 0.5); stroke-width: 3.5; }
 
+    /* ---- décor du 14 juillet ---- */
+    /* la guirlande est un motif de deux travées, étiré pour tomber juste ; ::after
+       est son dernier mât */
+    .juillet::before, .juillet::after {
+      content: "";
+      position: absolute;
+      top: -35px;
+      height: 66px;
+      background: url(/assets/theme-14juillet-guirlande.webp) 0 0 / 264px 66px round no-repeat;
+      pointer-events: none;
+    }
+    .juillet::before { left: 9px; right: 15px; }
+    .juillet::after { right: 9px; width: 6px; background-repeat: no-repeat; }
+    .fusee {
+      position: absolute;
+      left: 22px;
+      bottom: calc(100% - 1px);
+    }
+    .para .visage { top: 10.4px; left: 7.4px; width: 33.2px; clip-path: ellipse(47.5% 50%); }
+    .nez, .sourire { fill: none; stroke-linecap: round; }
+    .nez { stroke: rgba(150, 70, 60, 0.5); stroke-width: 9; }
+    .sourire { stroke: #8d3f42; stroke-width: 9.5; }
+
     /* ---- personnages posés sur une case ---- */
     .perso {
       position: absolute;
@@ -133,7 +159,7 @@
     /* une seule colonne : de la place au-dessus de chaque décor */
     @media (max-width: 700px) {
       .page-theme h1 { margin: 0.7rem 74px 2.4rem 0; font-size: 1.25rem; }
-      .themes { grid-template-columns: 1fr; }
+      .themes li, .themes .decor { grid-column: 1 / -1; }
       .themes li + .decor { margin-top: 84px; }
     }
     @media (prefers-reduced-motion: reduce) {
@@ -204,6 +230,24 @@
               <span data-en="Eggs to hatch, curious chicks and a shy rabbit.">Œufs à faire éclore, poussins curieux et lapin timide.</span>
             </a>
           </li>
+          <li class="decor">
+            <a class="theme juillet" href="/?bastille=1">
+              <img class="fusee" src="/assets/theme-14juillet-fusee.webp" alt="" width="40" height="62">
+              <span class="perso para" aria-hidden="true">
+                <img src="/assets/theme-14juillet-para.webp" alt="" width="48" height="98">
+                <svg class="visage" viewBox="-100 -100 200 200" data-tour="0.65 0.2">
+                  <ellipse class="joue" data-lon="-0.86" data-lat="0.34" rx="20" ry="15"/>
+                  <ellipse class="joue" data-lon="0.86" data-lat="0.34" rx="20" ry="15"/>
+                  <g data-lon="-0.44" data-lat="-0.04"><ellipse rx="12" ry="16"/><circle cx="-3.5" cy="-6" r="4.5" fill="#fff"/></g>
+                  <g data-lon="0.44" data-lat="-0.04"><ellipse rx="12" ry="16"/><circle cx="-3.5" cy="-6" r="4.5" fill="#fff"/></g>
+                  <path class="nez" data-lat="0.17" d="M-8.6 1.7a8.8 8.8 0 0 0 17.2 0"/>
+                  <path class="sourire" data-lat="0.47" d="M-19.4-3.4a21.6 21.6 0 0 0 38.8 0"/>
+                </svg>
+              </span>
+              <strong data-en="Bastille Day">14 juillet</strong>
+              <span data-en="Fireworks, coloured smoke trails and paratroopers.">Feux d'artifice, Patrouille de France et parachutistes.</span>
+            </a>
+          </li>
           <li>
             <a class="theme" href="/">
               <strong data-en="Automatic">Automatique</strong>
@@ -223,8 +267,8 @@
   </main>
 
   <script>
-    // bonhomme et lapin suivent la souris du regard, comme sur le site (drawFace
-    // dans snow.js, drawRabbit dans easter.js)
+    // les personnages suivent la souris du regard, comme sur le site (drawFace dans
+    // snow.js et bastille.js, drawRabbit dans easter.js)
     function regarder(visage, cibleX, cibleY) {
       const v = visage.getBoundingClientRect(), [tourX, tourY] = visage.dataset.tour.split(" ");
       const dx = cibleX - v.x - v.width / 2, dy = cibleY - v.y - v.height / 2;
