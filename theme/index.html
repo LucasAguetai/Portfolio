@@ -38,15 +38,14 @@
       letter-spacing: -0.02em;
     }
 
-    /* trois thèmes par rangée, puis « Automatique » et « Aucun » côte à côte */
+    /* deux thèmes par rangée, puis « Automatique » et « Aucun » */
     .themes {
       display: grid;
-      grid-template-columns: repeat(6, 1fr);
+      grid-template-columns: 1fr 1fr;
       gap: 12px;
       list-style: none;
     }
-    .themes li { grid-column: span 3; }
-    .themes .decor { grid-column: span 2; }
+    .themes .decor:nth-child(n + 3) { margin-top: 94px; }
     .theme {
       position: relative;
       display: block;
@@ -139,6 +138,36 @@
     .nez { stroke: rgba(150, 70, 60, 0.5); stroke-width: 9; }
     .sourire { stroke: #8d3f42; stroke-width: 9.5; }
 
+    /* ---- décor de l'anniversaire ---- */
+    /* le glaçage : une moitié et son reflet, comme la neige */
+    .anniversaire::before, .anniversaire::after {
+      content: "";
+      position: absolute;
+      top: -15px;
+      width: calc(50% + 12px);
+      height: 40px;
+      background: url(/assets/theme-anniversaire-glacage.webp) 0 0 / 320px 40px no-repeat;
+      pointer-events: none;
+    }
+    .anniversaire::before { left: -10px; }
+    .anniversaire::after { right: -10px; transform: scaleX(-1); }
+    /* les bougies s'espacent toutes seules, du bord gauche au cadeau */
+    .bougies {
+      position: absolute;
+      z-index: 1;
+      left: 4px;
+      right: 74px;
+      bottom: calc(100% + 3px);
+      height: 64px;
+      background:
+        url(/assets/theme-anniversaire-bougie.webp) 0 0 / 64px 64px space no-repeat,
+        radial-gradient(circle closest-side, rgba(255, 186, 96, 0.4), transparent) 0 0 / 64px 64px space no-repeat;
+    }
+    .chaton { z-index: 1; bottom: calc(100% + 4px); }
+    .chaton .visage { top: 26.2px; left: 12.2px; width: 41.6px; }
+    .pelage { clip-path: inset(20% -4% 12% round 0 0 42% 42%); }
+    .rayures { fill: none; stroke: #c9763d; stroke-width: 11; stroke-linecap: round; opacity: 0.8; }
+
     /* ---- personnages posés sur une case ---- */
     .perso {
       position: absolute;
@@ -159,8 +188,8 @@
     /* une seule colonne : de la place au-dessus de chaque décor */
     @media (max-width: 700px) {
       .page-theme h1 { margin: 0.7rem 74px 2.4rem 0; font-size: 1.25rem; }
-      .themes li, .themes .decor { grid-column: 1 / -1; }
-      .themes li + .decor { margin-top: 84px; }
+      .themes { grid-template-columns: 1fr; }
+      .themes li + .decor { margin-top: 94px; }
     }
     @media (prefers-reduced-motion: reduce) {
       .page-theme .sans-animation { display: block; margin-top: 1.2rem; color: var(--text-dim); }
@@ -248,6 +277,32 @@
               <span data-en="Fireworks, coloured smoke trails and paratroopers.">Feux d'artifice, Patrouille de France et parachutistes.</span>
             </a>
           </li>
+          <li class="decor">
+            <a class="theme anniversaire" href="/?birthday=1">
+              <span class="bougies" aria-hidden="true"></span>
+              <span class="perso chaton" aria-hidden="true">
+                <img src="/assets/theme-anniversaire-chaton.webp" alt="" width="66" height="112">
+                <svg class="visage pelage" viewBox="-100 -100 200 200" data-tour="0.65 0.3">
+                  <path class="rayures" data-lat="-0.62" d="M0-24V8M-19-20-18 9M19-20 18 9"/>
+                  <path class="rayures" data-lon="-1.15" data-lat="0.2" d="M-20-16 8-9M-20 11 8 12"/>
+                  <path class="rayures" data-lon="1.15" data-lat="0.2" d="M20-16-8-9M20 11-8 12"/>
+                  <ellipse data-lat="0.46" rx="46.7" ry="33.6" fill="#fdeed8"/>
+                </svg>
+                <svg class="visage" viewBox="-100 -100 200 200" data-tour="0.65 0.3">
+                  <g data-lon="-0.47" data-lat="-0.03"><ellipse rx="23.5" ry="26.4"/><ellipse cy="1" rx="19.7" ry="22.4" fill="#a5cc70"/><ellipse cy="0.5" rx="12" ry="19" fill="#1c1a24"/><circle cx="-6" cy="-8.4" r="6.3" fill="#fff"/><circle cx="6.8" cy="9.3" r="3.4" fill="#fff" opacity="0.5"/></g>
+                  <g data-lon="0.47" data-lat="-0.03"><ellipse rx="23.5" ry="26.4"/><ellipse cy="1" rx="19.7" ry="22.4" fill="#a5cc70"/><ellipse cy="0.5" rx="12" ry="19" fill="#1c1a24"/><circle cx="-6" cy="-8.4" r="6.3" fill="#fff"/><circle cx="6.8" cy="9.3" r="3.4" fill="#fff" opacity="0.5"/></g>
+                  <g data-lat="0.22">
+                    <path class="bouche" d="M0 5V15M-19 18q10 11 19-3 9 14 19 3"/>
+                    <path class="truffe" d="M0-8Q14.4-8 10.4 0 6.3 8 0 8-6.3 8-10.4 0-14.4-8 0-8z"/>
+                  </g>
+                  <path class="moustaches" data-lon="-0.42" data-lat="0.4" d="M0-9q-47-11-86-17M0 0q-47-6-86 2M0 9q-47 0-86 20"/>
+                  <path class="moustaches" data-lon="0.42" data-lat="0.4" d="M0-9q47-11 86-17M0 0q47-6 86 2M0 9q47 0 86 20"/>
+                </svg>
+              </span>
+              <strong data-en="Birthday">Anniversaire</strong>
+              <span data-en="Candles to blow out, presents to open and playful kittens.">Bougies à souffler, cadeaux à ouvrir et chatons joueurs.</span>
+            </a>
+          </li>
           <li>
             <a class="theme" href="/">
               <strong data-en="Automatic">Automatique</strong>
@@ -268,7 +323,7 @@
 
   <script>
     // les personnages suivent la souris du regard, comme sur le site (drawFace dans
-    // snow.js et bastille.js, drawRabbit dans easter.js)
+    // snow.js et bastille.js, drawRabbit dans easter.js, drawHead dans birthday.js)
     function regarder(visage, cibleX, cibleY) {
       const v = visage.getBoundingClientRect(), [tourX, tourY] = visage.dataset.tour.split(" ");
       const dx = cibleX - v.x - v.width / 2, dy = cibleY - v.y - v.height / 2;
