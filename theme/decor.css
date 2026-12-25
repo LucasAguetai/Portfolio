@@ -1,0 +1,82 @@
+/* ============ DÉCOR DES THÈMES (voir decor.js) ============ */
+/* Ce qui vole ou tombe, et le sol. Calé en bas, et aussi haut que l'écran barre d'adresse
+   repliée : sur mobile, le sol ne saute pas quand elle bouge. */
+#decor {
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 100vh;
+  min-height: 100%;       /* navigateurs intégrés où 100vh est trop court */
+  pointer-events: none;   /* le décor ne bloque jamais les clics */
+  z-index: 90;            /* devant la page, mais derrière la nav et le menu
+                             mobile (100) */
+}
+#decor.holding { z-index: 120; }   /* un objet en main : devant tout */
+
+/* Le sol, quand un thème préfère le dessiner à part (l'herbe de Pâques). */
+#decor-ground {
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  pointer-events: none;
+  z-index: 90;            /* comme #decor, qui le suit dans la page : juste dessous */
+}
+
+/* La souris passe sur un objet du décor qu'on peut attraper, ou le tient. */
+html[data-hand="grab"] * { cursor: grab !important; }
+html[data-hand="grabbing"] * { cursor: grabbing !important; }
+
+/* Décor des cartes : posé dans la page, il défile avec elle. Celui de la nav est
+   fixe, comme la nav. */
+.decor-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 0;
+  pointer-events: none;
+  z-index: 89;
+}
+.decor-layer.fixed { position: fixed; }
+.decor-layer canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  will-change: transform;   /* chacun son calque : redessiner l'un ne touche pas la page */
+}
+html:not(.decorated) :is(.decor-layer, #decor-ground) { display: none; }
+
+#decor-toggle {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 130;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  font-size: 1.05rem;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--text);
+  background: rgba(11, 14, 24, 0.85);   /* lisible même posé sur le décor */
+  border: 1px solid var(--glass-border);
+  border-radius: 50%;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: transform 0.2s ease, border-color 0.2s ease, opacity 0.2s ease;
+}
+#decor-toggle:hover {
+  transform: translateY(-2px);
+  border-color: var(--cyan);
+}
+#decor-toggle.off { opacity: 0.45; }
+
+/* le décor au sol ne doit pas masquer le pied de page */
+.decorated .footer { padding-bottom: 76px; }
+
+@media (max-width: 760px) {
+  #decor-toggle { right: 12px; bottom: 12px; width: 36px; height: 36px; }
+}
