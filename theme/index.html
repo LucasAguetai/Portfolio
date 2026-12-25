@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Thèmes — Lucas Aguetaï</title>
+  <meta name="robots" content="noindex">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <style>
+    .page-theme {
+      min-height: 100vh;
+      min-height: 100svh;             /* mobile : barre d'adresse comprise */
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+    .page-theme .terminal {
+      width: min(640px, 100%);
+      transform: none;
+    }
+    .page-theme .terminal-body {
+      min-height: 0;
+      white-space: normal;
+      word-break: normal;
+      text-wrap: balance;
+    }
+    .page-theme h1 {
+      margin: 0.7rem 92px 2.4rem 0;   /* à droite, la place du bonhomme */
+      font-size: 1.4rem;
+      font-weight: 600;
+      line-height: 1.3;
+      letter-spacing: -0.02em;
+    }
+
+    .themes {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      list-style: none;
+    }
+    .themes .large { grid-column: 1 / -1; }
+    .theme {
+      position: relative;
+      display: block;
+      height: 100%;
+      padding: 0.9rem 1.1rem 1rem;
+      color: var(--text-dim);
+      text-decoration: none;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--glass-border);
+      border-radius: 14px;
+      transition: background 0.2s, border-color 0.2s;
+    }
+    .theme strong {
+      display: block;
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--text);
+      transition: color 0.2s;
+    }
+    .theme:hover, .theme:focus-visible {
+      background: rgba(34, 211, 238, 0.08);
+      border-color: var(--cyan);
+    }
+    .theme:hover strong, .theme:focus-visible strong { color: var(--cyan); }
+    .theme:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+
+    /* ---- décor de la neige ---- */
+    /* la couche posée sur la case : une moitié et son reflet, exacte à toutes
+       les largeurs */
+    .neige::before, .neige::after {
+      content: "";
+      position: absolute;
+      top: -17px;
+      width: calc(50% + 2px);
+      height: 24px;
+      background: url(/assets/theme-neige-couche.svg) 0 0 / 420px 24px no-repeat;
+    }
+    .neige::before { left: -1px; }
+    .neige::after { right: -1px; transform: scaleX(-1); }
+    .bonhomme {
+      position: absolute;
+      right: 24px;
+      bottom: 100%;
+    }
+    .bonhomme img { display: block; }
+    .visage {
+      position: absolute;
+      top: 0.8px;
+      left: 14.7px;
+      width: 30.6px;
+      fill: #2d3139;
+      overflow: visible;
+    }
+    .visage > * { transition: transform 0.15s ease-out; }
+    .visage .nez { fill: #e27a4e; }
+    .sans-animation { display: none; }
+
+    @media (max-width: 520px) {
+      .page-theme h1 { margin-right: 74px; font-size: 1.25rem; }
+      .themes { grid-template-columns: 1fr; }
+      .bonhomme { right: 14px; transform: scale(0.85); transform-origin: 100% 100%; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .sans-animation { display: block; margin-top: 0.4rem; color: var(--text); }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="bg" aria-hidden="true">
+    <div class="blob blob-1"></div>
+    <div class="blob blob-2"></div>
+    <div class="blob blob-3"></div>
+    <div class="grid-overlay"></div>
+  </div>
+
+  <main class="page-theme">
+    <div class="terminal glass">
+      <div class="terminal-header">
+        <span class="dot dot-red"></span>
+        <span class="dot dot-yellow"></span>
+        <span class="dot dot-green"></span>
+        <span class="terminal-title mono">lucas@aguetai: ~</span>
+      </div>
+      <div class="terminal-body mono">
+        <p><span class="t-prompt">lucas@aguetai:~$</span> <span class="t-cmd">./theme.sh</span></p>
+        <h1 data-en="Pick a theme">Choisis un thème</h1>
+
+        <!-- Un thème = une case. Pour en ajouter un : copier celle de la neige,
+             changer l'adresse (/?sonNom=1), les textes (data-en = version anglaise)
+             et le décor. Son script reprend la partie « Activation » de snow.js :
+             sans rien dans l'adresse, c'est la date qui décide, et ?theme=0 coupe tout. -->
+        <ul class="themes">
+          <li class="large">
+            <a class="theme neige" href="/?snow=1">
+              <span class="bonhomme" aria-hidden="true">
+                <img src="/assets/theme-neige-bonhomme.webp" alt="" width="60" height="112">
+                <!-- au repos, il regarde le mot « Neige » -->
+                <svg class="visage" viewBox="-100 -100 200 200">
+                  <ellipse rx="10" ry="10.5" style="transform: translate(-67px, -6px) scaleX(0.73)"/>
+                  <ellipse rx="10" ry="10.5" style="transform: translate(-9px, -6px)"/>
+                  <circle class="nez" r="11.5" style="transform: translate(-40px, 28px)"/>
+                  <path class="nez" d="M0-11.5L42-4.8a4.8 4.8 0 0 1 0 9.6L0 11.5z" style="transform: translate(-40px, 28px) matrix(-0.94, 0.21, -0.22, -0.98, 0, 0)"/>
+                </svg>
+              </span>
+              <strong data-en="Snow">Neige</strong>
+              <span data-en="Falling flakes, snow that piles up and snowmen to build.">Flocons, neige qui s'accumule et bonhommes à construire.</span>
+              <span class="sans-animation" data-en="Your device limits animations: the snow won't show.">Ton appareil limite les animations : la neige ne s'affichera pas.</span>
+            </a>
+          </li>
+          <li>
+            <a class="theme" href="/">
+              <strong data-en="Automatic">Automatique</strong>
+              <span data-en="Each theme in its season.">Chaque thème en sa saison.</span>
+            </a>
+          </li>
+          <li>
+            <a class="theme" href="/?theme=0">
+              <strong data-en="None">Aucun</strong>
+              <span data-en="The plain site, no extras.">Le site tel quel, sans décor.</span>
+            </a>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    // le bonhomme suit la souris du regard, comme sur le site (drawFace, snow.js)
+    const visage = document.querySelector(".visage"), [gauche, droite, nez, carotte] = visage.children;
+    addEventListener("pointermove", (e) => {
+      const v = visage.getBoundingClientRect();
+      const dx = e.clientX - v.x - v.width / 2, dy = e.clientY - v.y - v.height / 2;
+      const loin = Math.hypot(dx, dy) + 90, x = 0.6 * dx / loin, y = 0.42 * dy / loin;
+      const sur = (lon, lat) => `translate(${98 * Math.sin(lon + x)}px, ${98 * Math.sin(lat + y)}px)`;
+      gauche.style.transform = sur(-0.33, -0.22) + ` scaleX(${Math.cos(x - 0.33)})`;
+      droite.style.transform = sur(0.33, -0.22) + ` scaleX(${Math.cos(x + 0.33)})`;
+      nez.style.transform = sur(0, 0.13);
+      const face = Math.max(0.2, Math.hypot(x, y));          // de face, la carotte raccourcit
+      const a = x / face, b = 0.6 * y / face, l = Math.hypot(a, b) || 1;
+      carotte.style.transform = sur(0, 0.13) + ` matrix(${a}, ${b}, ${-b / l}, ${a / l}, 0, 0)`;
+    });
+
+    // choisir ici efface le bouton ❄ du site (« snow-off » dans snow.js) : sans
+    // ça, une neige coupée un jour le resterait. « Aucun » n'y touche pas.
+    for (const clic of ["click", "auxclick"]) {
+      addEventListener(clic, (e) => {
+        const lien = e.target.closest(".theme");
+        if (lien && lien.search !== "?theme=0") localStorage.removeItem("snow-off");
+      });
+    }
+
+    // langue mémorisée depuis le site principal
+    if (localStorage.getItem("lang") === "en") {
+      document.documentElement.lang = "en";
+      document.title = "Themes — Lucas Aguetaï";
+      document.querySelectorAll("[data-en]").forEach((el) => { el.textContent = el.dataset.en; });
+    }
+  </script>
+</body>
+</html>
