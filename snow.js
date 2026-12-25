@@ -1,8 +1,7 @@
 /* ============================================================
    NEIGE D'HIVER — flocons, accumulation & bonhomme de neige
    ------------------------------------------------------------
-   · Active du 1er décembre au 14 janvier (?snow=1 pour forcer, ?snow=0 pour
-     couper)
+   · Active du 1er décembre au 14 janvier ; la page /theme permet de choisir
    · Les flocons tombent, dérivent au vent et esquivent la souris
    · La neige s'accumule sur le terminal, la nav, le sol et les cartes les
      plus hautes de chaque partie
@@ -14,13 +13,16 @@
 (() => {
   "use strict";
 
-  /* ---------------- Activation ---------------- */
+  /* ---------------- Activation ----------------
+     Rien dans l'adresse : c'est la date qui décide. ?snow=1 force la neige,
+     ?snow=0 la coupe, ?theme=0 coupe tous les thèmes. Un autre thème choisi
+     (?sonNom=1) la remplace, même en décembre. */
   const qs = new URLSearchParams(location.search);
-  const force = qs.get("snow");
-  if (force === "0") return;
+  if (qs.get("theme") === "0" || qs.get("snow") === "0") return;
+  const chosen = [...qs.keys()].filter((name) => qs.get(name) === "1");
   const today = new Date();                 // date de l'appareil du visiteur
   const season = today.getMonth() === 11 || (today.getMonth() === 0 && today.getDate() <= 14);
-  if (force !== "1" && !season) return;
+  if (chosen.length ? !chosen.includes("snow") : !season) return;
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
   const STORE = "snow-off";
