@@ -111,7 +111,7 @@ function decor(theme) {
     if (!enabled) {
       theme.reset();
       letGo();
-      sparks.length = 0;
+      sparks.length = later.length = 0;
       ctx.clearRect(0, 0, W, H);
       if (sky) paintSky(null);
     }
@@ -356,6 +356,16 @@ function decor(theme) {
     for (let i = 1; i <= p.length; i++) g.quadraticCurveTo(...p[i % p.length], ...mid(i));
     g.closePath();
   }
+  function curve(g, p) {                      // une ligne lissée
+    const end = p.length - 2;
+    g.beginPath();
+    g.moveTo(...p[0]);
+    for (let i = 1; i <= end; i++) {
+      const [x, y] = p[i], [X, Y] = p[i + 1];
+      if (i === end) g.quadraticCurveTo(x, y, X, Y); else g.quadraticCurveTo(x, y, (x + X) / 2, (y + Y) / 2);
+    }
+    g.stroke();
+  }
   const mirror = (half) => [...half, ...half.slice().reverse().map(([x, y]) => [-x, y])];
   function disc(g, x, y, rx, ry = rx, a = 0) {
     g.beginPath();
@@ -515,13 +525,35 @@ function decor(theme) {
   }
   function cursor() {
     const o = !hand.held && ptr.inside && !over(under) && theme.thingAt(ptr.x, ptr.y);
-    const now = hand.held ? "grabbing" : o ? o.hand || "grab" : "";
+    const { held } = hand, now = held ? (held.hand === "none" ? "none" : "grabbing") : o ? o.hand || "grab" : "";
     if (now !== shown) document.documentElement.dataset.hand = shown = now;
   }
   function letGo() {
     press = hand.held = hand.void = null;
     canvas.classList.remove("holding");
     if (shown) document.documentElement.dataset.hand = shown = "";
+  }
+
+  /* ---------------- Courants d'air ----------------
+     La souris déplace l'air sur tout son trajet depuis l'image précédente : un geste vif ne
+     saute rien. feel() est à appeler une fois par image. */
+  const gust = { x: 0, y: 0, speed: 0, slow: 0 };           // sa vitesse, en px par 60e de seconde ; la même, lissée
+  function feel(dt) {
+    const k = ptr.inside ? 1 / Math.max(dt, 0.3) : 0, speed = Math.hypot(ptr.vx, ptr.vy) * k, cap = Math.min(1, 40 / (speed || 1));
+    Object.assign(gust, { x: ptr.vx * k * cap, y: ptr.vy * k * cap, speed });
+    gust.slow += (speed - gust.slow) * ease(0.2, dt);
+  }
+  function swept(x, y, reach) {               // de combien la souris vient de passer près de ce point, de 0 à 1
+    if (gust.speed < 0.3) return 0;
+    const { vx, vy } = ptr, k = clamp(((x - ptr.x) * vx + (y - ptr.y) * vy) / (vx * vx + vy * vy), -1, 0);
+    return Math.max(0, 1 - Math.hypot(ptr.x + vx * k - x, ptr.y + vy * k - y) / reach);
+  }
+
+  /* Ce qui se passera dans quelques images. tick() est à appeler une fois par image. */
+  const later = [];
+  const soon = (wait, act) => later.push({ wait, act });
+  function tick(dt) {
+    for (let i = later.length - 1; i >= 0; i--) if ((later[i].wait -= dt) <= 0) later.splice(i, 1)[0].act();
   }
 
   /* ---------------- Dessin des cartes ----------------
@@ -655,7 +687,8 @@ function decor(theme) {
     canvas, ctx, ptr, surfaces, ground, baseY, at, FINE, get on() { return enabled; },
     TAU, rand, pick, clamp, mix, ease, hash, pop,
     floorY, within, landing, clear, covered, tighten, hand, carry, cursor, letGo, patience,
-    noise, smooth, grain, shade, powder, softPath, mirror, disc, furry, image, stamp, chalk, shadeOn,
+    gust, feel, swept, soon, tick,
+    noise, smooth, grain, shade, powder, softPath, curve, mirror, disc, furry, image, stamp, chalk, shadeOn,
     glowImage, sparks, spark, moveSparks, drawSparks, union, paintSky,
   };
 }

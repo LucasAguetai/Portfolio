@@ -40,6 +40,7 @@
 html[data-hand="grab"] * { cursor: grab !important; }
 html[data-hand="grabbing"] * { cursor: grabbing !important; }
 html[data-hand="tap"] * { cursor: pointer !important; }
+html[data-hand="none"] * { cursor: none !important; }
 
 /* Décor des cartes : posé dans la page, il défile avec elle. Celui de la nav est
    fixe, comme la nav. */
