@@ -2,7 +2,8 @@
    THÈMES — choisit le décor du moment, et ne charge que lui
    ------------------------------------------------------------
    · Rien dans l'adresse : c'est la date qui décide
-   · ?snow=1, ?easter=1, ?bastille=1 ou ?birthday=1 : ce thème-là, quelle que soit la date
+   · ?snow=1, ?easter=1, ?bastille=1, ?birthday=1 ou ?halloween=1 : ce thème-là, quelle
+     que soit la date
    · ?snow=0 : jamais celui-là ; ?theme=0 : aucun thème
    La page /theme fait ces liens. Pour ajouter un thème : une ligne dans SEASONS,
    son script dans ce dossier et une case dans index.html, juste à côté.
@@ -32,6 +33,7 @@
     easter: () => { const d = daysToEaster(); return d <= 14 && d >= -7; },   // de 2 semaines avant à 1 semaine après
     bastille: () => date >= 701 && date <= 721,                      // 1er → 21 juillet
     birthday: () => date >= 823 && date <= 906,                      // 23 août → 6 septembre, autour du 30
+    halloween: () => date >= 1015 && date <= 1104,                   // 15 octobre → 4 novembre
   };
 
   const qs = new URLSearchParams(location.search), names = Object.keys(SEASONS);
