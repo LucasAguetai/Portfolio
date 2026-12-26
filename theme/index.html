@@ -46,6 +46,11 @@
       list-style: none;
     }
     .themes .decor:nth-child(n + 3) { margin-top: 94px; }
+    /* un dernier thème seul sur sa rangée : ils s'empilent à sa droite */
+    @media (min-width: 701px) {
+      .themes .decor:nth-child(odd):nth-last-child(3) { grid-row: span 2; }
+      .themes .decor:nth-child(odd):nth-last-child(3) + li { margin-top: 94px; }
+    }
     .theme {
       position: relative;
       display: block;
@@ -64,6 +69,14 @@
       font-weight: 600;
       color: var(--text);
       transition: color 0.2s;
+    }
+    .simple {
+      display: flex;
+      flex-wrap: wrap;
+      align-content: center;
+      align-items: baseline;
+      column-gap: 0.8rem;
+      padding-block: 0.5rem;
     }
     .theme:hover, .theme:focus-visible {
       background: rgba(34, 211, 238, 0.08);
@@ -167,6 +180,38 @@
     .chaton .visage { top: 26.2px; left: 12.2px; width: 41.6px; }
     .pelage { clip-path: inset(20% -4% 12% round 0 0 42% 42%); }
     .rayures { fill: none; stroke: #c9763d; stroke-width: 11; stroke-linecap: round; opacity: 0.8; }
+
+    /* ---- décor de Halloween ---- */
+    /* les feuilles mortes sont, comme l'herbe, une bande plus longue que la case :
+       ::before en montre le début, ::after la fin. La citrouille cache le raccord. */
+    .halloween::before, .halloween::after {
+      content: "";
+      position: absolute;
+      z-index: 1;
+      top: -32px;
+      height: 44px;
+      background: url(/assets/theme-halloween-feuilles.webp) 0 0 / 640px 44px no-repeat;
+      pointer-events: none;
+    }
+    .halloween::before { left: -8px; width: 52px; }
+    .halloween::after { left: 44px; right: -8px; background-position: 100% 0; }
+    .citrouille {
+      position: absolute;
+      z-index: 2;
+      left: 12px;
+      bottom: calc(100% - 9px);
+    }
+    .citrouille::before {                    /* sa lumière */
+      content: "";
+      position: absolute;
+      inset: -26px -30px -30px;
+      background: radial-gradient(circle closest-side, rgba(255, 140, 44, 0.42), transparent);
+    }
+    .citrouille img { position: relative; display: block; }
+    .citrouille .visage { top: 8.4px; left: 8.4px; width: 47.2px; fill: #4a180f; transform: rotate(-3.4deg); }
+    .fantome { bottom: calc(100% + 11px); }
+    .fantome .visage { top: 4px; left: 18px; width: 44px; fill: #2b1e4a; transform: rotate(-6.9deg); }
+    .rose { fill: #ff78a0; opacity: 0.34; }
 
     /* ---- personnages posés sur une case ---- */
     .perso {
@@ -303,14 +348,37 @@
               <span data-en="Candles to blow out, presents to open and playful kittens.">Bougies à souffler, cadeaux à ouvrir et chatons joueurs.</span>
             </a>
           </li>
+          <li class="decor">
+            <a class="theme halloween" href="/?halloween=1">
+              <span class="citrouille" aria-hidden="true">
+                <img src="/assets/theme-halloween-citrouille.webp" alt="" width="64" height="64">
+                <svg class="visage" viewBox="-100 -100 200 200" data-tour="0.09 0.09">
+                  <circle data-lon="-0.315" data-lat="-0.112" r="8.4"/>
+                  <circle data-lon="0.358" data-lat="-0.112" r="8.4"/>
+                </svg>
+              </span>
+              <span class="perso fantome" aria-hidden="true">
+                <img src="/assets/theme-halloween-fantome.webp" alt="" width="84" height="90">
+                <svg class="visage" viewBox="-100 -100 200 200" data-tour="0.6 0.4">
+                  <ellipse class="rose" data-lon="-0.72" data-lat="0.34" rx="20.6" ry="12.8"/>
+                  <ellipse class="rose" data-lon="0.72" data-lat="0.34" rx="20.6" ry="12.8"/>
+                  <g data-lon="-0.39" data-lat="0.02"><ellipse rx="17.8" ry="27.7"/><ellipse cx="-5.7" cy="-10.6" rx="6.7" ry="8.2" fill="#fff"/><ellipse cx="5.7" cy="10.6" rx="3.6" ry="4.3" fill="#fff" opacity="0.5"/></g>
+                  <g data-lon="0.39" data-lat="0.02"><ellipse rx="17.8" ry="27.7"/><ellipse cx="-5.7" cy="-10.6" rx="6.7" ry="8.2" fill="#fff"/><ellipse cx="5.7" cy="10.6" rx="3.6" ry="4.3" fill="#fff" opacity="0.5"/></g>
+                  <g data-lat="0.44"><path d="M-22.7-7.1Q0-1.4 22.7-7.1 17 25.6 0 25.6-17 25.6-22.7-7.1z"/><ellipse cy="17" rx="10.6" ry="6.4" fill="#f58aa8"/></g>
+                </svg>
+              </span>
+              <strong>Halloween</strong>
+              <span data-en="A pumpkin to carve, shy ghosts and a skeleton that loses its head.">Citrouille à sculpter, fantômes timides et squelette qui perd la tête.</span>
+            </a>
+          </li>
           <li>
-            <a class="theme" href="/">
+            <a class="theme simple" href="/">
               <strong data-en="Automatic">Automatique</strong>
               <span data-en="Each theme in its season.">Chaque thème en sa saison.</span>
             </a>
           </li>
           <li>
-            <a class="theme" href="/?theme=0">
+            <a class="theme simple" href="/?theme=0">
               <strong data-en="None">Aucun</strong>
               <span data-en="The plain site, no extras.">Le site tel quel, sans décor.</span>
             </a>
@@ -323,7 +391,8 @@
 
   <script>
     // les personnages suivent la souris du regard, comme sur le site (drawFace dans
-    // snow.js et bastille.js, drawRabbit dans easter.js, drawHead dans birthday.js)
+    // snow.js et bastille.js, drawRabbit dans easter.js, drawHead dans birthday.js,
+    // ghostFace dans halloween.js)
     function regarder(visage, cibleX, cibleY) {
       const v = visage.getBoundingClientRect(), [tourX, tourY] = visage.dataset.tour.split(" ");
       const dx = cibleX - v.x - v.width / 2, dy = cibleY - v.y - v.height / 2;
