@@ -51,8 +51,9 @@
     tap,
   });
   const { ctx, ptr, surfaces, ground, baseY, floorY, within, landing, clear, covered, tighten, hand, carry, cursor, letGo } = stage;
+  const { gust, feel, swept, soon, tick } = stage;
   const { TAU, rand, pick, clamp, mix, ease, hash, pop, noise, smooth } = stage;
-  const { softPath, mirror, disc, furry, image, stamp, shadeOn, glowImage, sparks, spark, moveSparks, drawSparks, union, paintSky } = stage;
+  const { softPath, curve, mirror, disc, furry, image, stamp, shadeOn, glowImage, sparks, spark, moveSparks, drawSparks, union, paintSky } = stage;
 
   /* Ombres à la craie : couleur et force. */
   const CHALK = { fur: [[70, 28, 60], 0.42], paper: [[60, 20, 80], 0.42], ribbon: [[90, 20, 60], 0.36], rubber: [[60, 20, 90], 0.4], cake: [[60, 20, 70], 0.4], cream: [[80, 40, 80], 0.26] };
@@ -67,36 +68,9 @@
     if (yarn.on && yarn.x > W) unroll(W - 70, H - 60);
   }
 
-  /* ---------------- Courants d'air ----------------
-     La souris déplace l'air sur tout son trajet depuis l'image précédente : un geste vif ne
-     saute aucune bougie. */
-  const gust = { x: 0, y: 0, speed: 0, slow: 0 };        // sa vitesse, en px par 60e de seconde ; la même, lissée
-  function feel(dt) {
-    const k = ptr.inside ? 1 / Math.max(dt, 0.3) : 0, speed = Math.hypot(ptr.vx, ptr.vy) * k, cap = Math.min(1, 40 / (speed || 1));
-    Object.assign(gust, { x: ptr.vx * k * cap, y: ptr.vy * k * cap, speed });
-    gust.slow += (speed - gust.slow) * ease(0.2, dt);
-    if (speed > 0 && stage.FINE) Object.assign(lure, { x: ptr.x, y: ptr.y, at: time });
-  }
-  function swept(x, y, reach) {               // de combien elle vient de passer près de ce point, de 0 à 1
-    if (gust.speed < 0.3) return 0;
-    const { vx, vy } = ptr, k = clamp(((x - ptr.x) * vx + (y - ptr.y) * vy) / (vx * vx + vy * vy), -1, 0);
-    return Math.max(0, 1 - Math.hypot(ptr.x + vx * k - x, ptr.y + vy * k - y) / reach);
-  }
   const lure = { x: 0, y: 0, at: -1e9, toy: null };        // ce qui attire les chatons : la souris ou, au doigt, le ballon qu'on vient de gonfler
-  const later = [];                           // ce qui se passera dans quelques images
-  const soon = (wait, act) => later.push({ wait, act });
 
   /* ---------------- Outils de dessin ---------------- */
-  function curve(g, pts) {                    // une ligne lissée
-    const end = pts.length - 2;
-    g.beginPath();
-    g.moveTo(pts[0][0], pts[0][1]);
-    for (let i = 1; i <= end; i++) {
-      const [x, y] = pts[i], [X, Y] = pts[i + 1];
-      if (i === end) g.quadraticCurveTo(x, y, X, Y); else g.quadraticCurveTo(x, y, (x + X) / 2, (y + Y) / 2);
-    }
-    g.stroke();
-  }
   function band(g, w, y, rise, h) {           // une bande en biais, sur toute la largeur
     g.beginPath();
     g.moveTo(-w, y);
@@ -2051,7 +2025,8 @@
     time = now;
     wait = 30 * stage.patience(dt, now);
     feel(dt);
-    for (let i = later.length - 1; i >= 0; i--) if ((later[i].wait -= dt) <= 0) later.splice(i, 1)[0].act();
+    if (gust.speed > 0 && stage.FINE) Object.assign(lure, { x: ptr.x, y: ptr.y, at: time });
+    tick(dt);
     direct(dt);
     hold(dt);
     moveGifts(dt);
@@ -2106,7 +2081,7 @@
     return !!(held || front.length || flying.length || loose.length || lids.length || wisps.length || sparks.length);
   }
   function reset() {
-    for (const list of [cats, gifts, balloons, bits, lids, wisps, flames, later]) list.length = 0;
+    for (const list of [cats, gifts, balloons, bits, lids, wisps, flames]) list.length = 0;
     for (const s of surfaces) Object.assign(s, { age: 0, things: [], bits: [] });
     Object.assign(visit, { age: 0, next: 70, sent: 0, drift: 600 });
     Object.assign(cake, { age: 0, party: 0 });
