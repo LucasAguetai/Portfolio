@@ -133,8 +133,6 @@ const I18N_EN = {
     '<span class="prompt">$</span> ping lucas.aguetai.fr ' +
     '<span class="status-ok">— 0% packet loss, I reply fast.</span>',
   "contact-p": "A project, an opportunity, a security question? Drop me a line.",
-  "footer-line":
-    '<span class="prompt">$</span> echo "© <span id="year">2026</span> Lucas Aguetaï — built with ❤️"',
 };
 
 const PAGE_TITLES = {
