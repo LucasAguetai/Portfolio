@@ -136,8 +136,8 @@ const I18N_EN = {
 };
 
 const PAGE_TITLES = {
-  fr: "Lucas Aguetaï — Ingénieur Cybersécurité",
-  en: "Lucas Aguetaï — Cybersecurity Engineer",
+  fr: "Lucas Aguetaï | Ingénieur cybersécurité",
+  en: "Lucas Aguetaï | Cybersecurity Engineer",
 };
 
 // le français est la source : on le capture depuis le HTML au chargement
