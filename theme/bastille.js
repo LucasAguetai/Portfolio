@@ -30,7 +30,7 @@
     caps: { ground: 0, nav: 20, card: 32 },
     side: 20,
     soil: { high: 104, floor: 12 },
-    sky: 1.5,                               // plus fin ne se verrait pas
+    sky: matchMedia("(pointer: fine)").matches ? 1.5 : 1,                 // plus fin ne se verrait pas
     resize,
     surface: hang,
     recap: string,
@@ -208,7 +208,7 @@
     function draw(g) {
       if (!box) return;
       const [x, y, x1, y1] = box, w = x1 - x, h = y1 - y;
-      g.imageSmoothingQuality = "high";
+      g.imageSmoothingQuality = stage.FINE ? "high" : "low";
       g.drawImage(small, x, y, w, h, x * CELL, y * CELL, w * CELL, h * CELL);
     }
     return { fit, puff, stir, step, draw, get busy() { return busy; }, get zone() { return box && box.map((v) => v * CELL); } };
@@ -1697,6 +1697,26 @@
     g.globalCompositeOperation = "source-over";
   }
 
+  /* Sans souris, la rue est gardée de côté le temps de quelques images : un parachutiste
+     qui se promène devant n'oblige pas à redessiner tout le public. */
+  const kept = document.createElement("canvas");
+  let keptAt = -1e9;
+  function drawKept(g) {
+    const { width, height } = g.canvas, k = kept.getContext("2d"), resized = kept.width !== width || kept.height !== height;
+    if (resized) Object.assign(kept, { width, height });
+    if (resized || time - keptAt > wait) {
+      k.resetTransform();
+      k.clearRect(0, 0, width, height);
+      k.setTransform(g.getTransform());
+      drawStreet(k);
+      keptAt = time;
+    }
+    g.save();
+    g.resetTransform();
+    g.drawImage(kept, 0, 0);
+    g.restore();
+  }
+
   /* ---------------- Le spectacle ---------------- */
   const show = { next: 45, salvo: 0, count: 0, pass: 170, last: 0 };
   function openSky(r) {                       // un coin de ciel dégagé : ni carte, ni texte
@@ -1745,7 +1765,7 @@
     }
   }
 
-  /* ---------------- Souris & doigt ---------------- */
+  /* ---------------- Souris ---------------- */
   function thingAt(x, y) {
     if (cargo.on && Math.abs(x - cargo.x) < 62 * cargo.scale && Math.abs(y - cargo.y + 6) < 26 * cargo.scale) return cargo;
     let best = null, near = 1;
@@ -1762,7 +1782,7 @@
   function grab(o, x, y) {
     if (!o.para) o.grip = clamp(o.y - y, -18, 18);          // là où on l'a prise
   }
-  function poke(o) {                          // un clic ou un appui
+  function poke(o) {                          // un clic
     if (o === cargo) jump({ s: ground, u: clamp(o.x + rand(-160, 160), 60, W - 90) });
     else if (o.person) ola(o);
     else if (o.para) {
@@ -1823,7 +1843,8 @@
   }
   function paint(s) {
     if (s.el) drawGarland(s);
-    else drawStreet(s.g);
+    else if (stage.FINE) drawStreet(s.g);
+    else drawKept(s.g);
     for (const o of s.things) drawThing(s.g, o);
   }
 

@@ -412,7 +412,9 @@
       const nom = visage.closest(".theme").querySelector("strong").getBoundingClientRect();
       regarder(visage, nom.x + 24, nom.y + nom.height / 2);
     }
-    addEventListener("pointermove", (e) => visages.forEach((v) => regarder(v, e.clientX, e.clientY)));
+    if (matchMedia("(pointer: fine)").matches) {             // la souris, pas le doigt
+      addEventListener("pointermove", (e) => visages.forEach((v) => regarder(v, e.clientX, e.clientY)));
+    }
 
     // choisir un thème ici efface le bouton du site qui l'a coupé (« snow-off »…),
     // sinon il le resterait. « Automatique » les efface tous, « Aucun » n'y touche pas.

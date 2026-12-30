@@ -68,7 +68,7 @@
     if (yarn.on && yarn.x > W) unroll(W - 70, H - 60);
   }
 
-  const lure = { x: 0, y: 0, at: -1e9, toy: null };        // ce qui attire les chatons : la souris ou, au doigt, le ballon qu'on vient de gonfler
+  const lure = { x: 0, y: 0, at: -1e9 };                   // ce qui attire les chatons : la souris
 
   /* ---------------- Outils de dessin ---------------- */
   function band(g, w, y, rise, h) {           // une bande en biais, sur toute la largeur
@@ -1507,8 +1507,7 @@
 
   /* ---------------- Chatons : vie ----------------
      Quand la souris bouge, ils la suivent, la guettent et lui sautent dessus ; les deux plus
-     hardis montent la rejoindre sur les cartes. Au doigt, ils accourent vers le ballon qu'on gonfle.
-     Le reste du temps, chacun vit sa vie. */
+     hardis montent la rejoindre sur les cartes. Le reste du temps, chacun vit sa vie. */
   const cats = [], litter = () => (W > 700 ? 5 : 3);
   let truce = 0, clung = -1e9;                // répit avant le prochain bond ; dernier chaton accroché
   const focus = { x: 0, y: 0, at: -1e9 };                  // ce qui vient de se passer d'intéressant
@@ -1542,9 +1541,8 @@
     return best;
   }
 
-  const lured = () => time - lure.at < (stage.FINE ? 7000 : 4000);
+  const lured = () => time - lure.at < 7000;
   function moveCats(dt) {
-    if (balloons.includes(lure.toy)) Object.assign(lure, { x: lure.toy.x, y: lure.toy.y });
     const awake = lured() && !(hand.held && hand.held.cat), spot = awake ? perch() : null;
     const crew = cats.filter((c) => !c.inside && !c.hung && c !== hand.held).sort((a, b) => b.nerve - a.nerve), ranks = new Map();
     truce -= dt;
@@ -1962,7 +1960,7 @@
     for (const c of cats) for (let i = 0; i < 3; i++) soon(rand(0, 20) + i * 34, () => { if (c.s && !c.up && c !== hand.held) cheer(c, 60); });
   }
 
-  /* ---------------- Souris & doigt ---------------- */
+  /* ---------------- Souris ---------------- */
   function thingAt(x, y) {
     let best = null, near = 1;
     const aim = (o, dx, dy, k = 1) => { const d = Math.hypot(dx, dy); if (d < 1 && d * k < near) { best = o; near = d * k; } };
@@ -1983,7 +1981,7 @@
     if (o.inside) leaveBox(o);
     Object.assign(o, { grip: 35 * o.size, cling: null, hook: null, into: null, hung: 0, hunt: false, then: null, goal: null, going: false, spin: 0, up: 0, reach: null, act: "" });     // par la peau du cou
   }
-  function poke(o) {                          // un clic ou un appui
+  function poke(o) {                          // un clic
     if (o.cat) pet(o);
     else if (o.gift) { o.still = !!o.s; unwrap(o); }
     else if (o.balloon) burst(o);
@@ -2000,8 +1998,8 @@
   }
   function tap(x, y) {                        // dans le vide : un ballon se gonfle, et s'envole
     if (balloons.some((b) => b.pump)) return;
-    const b = balloons.length < 30 ? inflate({ x, y, front: true }) : null;
-    Object.assign(lure, { x, y, at: time, toy: stage.FINE ? null : b });
+    if (balloons.length < 30) inflate({ x, y, front: true });
+    Object.assign(lure, { x, y, at: time });
   }
   let pumped = null;                          // l'appui qui gonfle un ballon
   function hold(dt) {
@@ -2025,7 +2023,7 @@
     time = now;
     wait = 30 * stage.patience(dt, now);
     feel(dt);
-    if (gust.speed > 0 && stage.FINE) Object.assign(lure, { x: ptr.x, y: ptr.y, at: time });
+    if (gust.speed > 0) Object.assign(lure, { x: ptr.x, y: ptr.y, at: time });
     tick(dt);
     direct(dt);
     hold(dt);

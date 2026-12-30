@@ -1224,7 +1224,7 @@
     g.restore();
   }
 
-  /* ---------------- Souris & doigt ---------------- */
+  /* ---------------- Souris ---------------- */
   function thingAt(x, y) {
     if (bell.on && Math.hypot(x - bell.x, y - bell.y - BELL * 0.5) < 32) return bell;
     let best = null, near = 1;
@@ -1233,7 +1233,7 @@
     for (const e of eggs) if (!e.hatch && e.size > 0.7) aim(e, (x - e.x) / 21, (y - e.y) / 21);
     return best;
   }
-  function poke(o) {                          // un clic ou un appui
+  function poke(o) {                          // un clic
     if (o === bell) ring();
     else if (chicks.includes(o)) { if (o.s) { o.vy = -4.2; o.act = "hop"; } }
     else if (eggs.includes(o) && o.s) { o.hatch = 1; o.still = true; }

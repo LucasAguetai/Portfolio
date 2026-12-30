@@ -358,8 +358,10 @@ const chars = "01アイウエオカキクケコサシスセソ<>/{}[]$#";
 let columns, drops;
 
 function resizeCanvas() {
-  canvas.width = window.innerWidth;
-  canvas.height = window.innerHeight;
+  const w = window.innerWidth, h = canvas.clientHeight;
+  if (w === canvas.width && h === canvas.height) return;   // la barre d'adresse d'un téléphone a bougé, pas le fond
+  canvas.width = w;
+  canvas.height = h;
   columns = Math.floor(canvas.width / 18);
   drops = Array(columns).fill(0).map(() => Math.floor(Math.random() * -50));
 }

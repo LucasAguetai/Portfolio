@@ -94,6 +94,31 @@ body {
   opacity: 0.14;
 }
 
+/* Sur un téléphone, ces halos qui dérivent feraient recalculer leur flou et celui des
+   cartes 60 fois par seconde : la page se figerait. Ils y sont immobiles, en simples
+   dégradés. Et le fond garde sa hauteur quand la barre d'adresse va et vient. */
+@media (pointer: coarse) {
+  .blob { display: none; }
+  .bg {
+    bottom: auto;
+    height: 100vh;
+    min-height: 100%;       /* navigateurs intégrés où 100vh est trop court */
+    background:
+      radial-gradient(circle 370px at calc(55% + 245px) calc(45% + 185px),
+        rgba(244, 114, 182, 0.066), rgba(244, 114, 182, 0.06) 15%, rgba(244, 114, 182, 0.047) 30%,
+        rgba(244, 114, 182, 0.031) 45%, rgba(244, 114, 182, 0.017) 60%, rgba(244, 114, 182, 0.006) 78%, transparent),
+      radial-gradient(circle 485px at calc(100% - 104px) calc(100% - 128px),
+        rgba(167, 139, 250, 0.127), rgba(167, 139, 250, 0.117) 15%, rgba(167, 139, 250, 0.092) 30%,
+        rgba(167, 139, 250, 0.06) 45%, rgba(167, 139, 250, 0.031) 60%, rgba(167, 139, 250, 0.01) 78%, transparent),
+      radial-gradient(circle 404px at 140px 120px,
+        rgba(34, 211, 238, 0.127), rgba(34, 211, 238, 0.117) 15%, rgba(34, 211, 238, 0.09) 30%,
+        rgba(34, 211, 238, 0.057) 45%, rgba(34, 211, 238, 0.029) 60%, rgba(34, 211, 238, 0.009) 78%, transparent),
+      radial-gradient(ellipse at 20% 10%, rgba(34, 211, 238, 0.07), transparent 50%),
+      radial-gradient(ellipse at 80% 90%, rgba(167, 139, 250, 0.07), transparent 50%),
+      var(--bg);
+  }
+}
+
 /* ============ LIQUID GLASS ============ */
 .glass {
   position: relative;

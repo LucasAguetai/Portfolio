@@ -76,8 +76,8 @@
   }
   function squall(force, way) { Object.assign(gale, { force, way, x: way > 0 ? -260 : W + 260 }); }
   const breeze = (x) => gale.force * gale.way * Math.exp(-(((x - gale.x) / 190) ** 2));                 // la rafale, à cet endroit : de -1 à 1
-  const lure = { x: 0, y: 0, at: -1e9 };      // ce que tout le monde regarde : la souris ou, au doigt, le dernier appui
-  const lured = () => time - lure.at < (stage.FINE ? 7000 : 4000);
+  const lure = { x: 0, y: 0, at: -1e9 };      // ce que tout le monde regarde : la souris
+  const lured = () => time - lure.at < 7000;
   const focus = { x: 0, y: 0, at: -1e9 };     // sinon, ce qui vient de se passer d'intéressant
   const watch = (x, y) => Object.assign(focus, { x, y, at: time });
 
@@ -1832,7 +1832,7 @@
   }
   function moveGhosts(dt) {
     for (const o of ghosts) {
-      const near = lured() && ptr.inside ? Math.hypot(ptr.x - o.x, ptr.y - o.y) : 999, still = ptr.inside && stage.FINE ? time - lure.at : 0;
+      const near = lured() && ptr.inside ? Math.hypot(ptr.x - o.x, ptr.y - o.y) : 999, still = ptr.inside ? time - lure.at : 0;
       const go = (x, y, pull, top) => {       // il y flotte, d'autant plus vite que c'est loin
         const dx = x - o.x, dy = y - o.y, d = Math.hypot(dx, dy) || 1, f = Math.min(top, d * pull);
         o.vx += ((dx / d) * f - o.vx) * ease(0.05, dt);
@@ -2318,7 +2318,7 @@
         if (toward(c.u - side * 9, 1.3)) { o.meal = { c, t: 0, side }; c.by = o; }
       } else {
         o.tired -= dt;
-        const far = lured() && stage.FINE && o.act !== "juggle" && Math.abs(lure.x - o.x) > 240;
+        const far = lured() && o.act !== "juggle" && Math.abs(lure.x - o.x) > 240;
         if (far && !o.goal && Math.random() < 0.012 * dt) o.goal = lure.x - side * rand(60, 130) - o.s.edgeL;               // il suit la souris
         if (o.goal !== null) { if (toward(o.goal, 1.25)) Object.assign(o, { goal: null, act: lured() ? "wave" : "idle", wait: rand(70, 130) }); }
         else if (o.wait <= 0) nextAct(o, a, b);
@@ -3062,7 +3062,7 @@
     disc(g, 0, 0, MOON);
     g.clip();
     const seas = (u, v) => 0.5 * smooth((noise(u * 1.7 + 7.3, v * 1.7 + 2.1) * 0.62 + noise(u * 4.6 + 3, v * 4.6) * 0.26 + noise(u * 13, v * 13) * 0.12 - 0.46) / 0.24) + grain(u, v);
-    g.drawImage(powder([176, 134, 104], seas, 300), -MOON, -MOON, 2 * MOON, 2 * MOON);
+    g.drawImage(powder([176, 134, 104], seas, stage.FINE ? 300 : 160), -MOON, -MOON, 2 * MOON, 2 * MOON);
     for (let i = 0; i < 13; i++) {            // les cratères
       const t = hash(i, 71) * TAU, q = Math.sqrt(hash(i, 72)) * MOON * 0.88, r = mix(1.6, 5.4, hash(i, 73) ** 2), x = Math.cos(t) * q, y = Math.sin(t) * q;
       g.fillStyle = "rgba(255,246,220,0.6)";
@@ -3236,7 +3236,7 @@
     for (const o of ghosts) if (o.mode === "roam" && Math.hypot(o.x - x, o.y - y) < reach) Object.assign(o, { mode: "shy", left: 130 });
   }
 
-  /* ---------------- Souris & doigt ---------------- */
+  /* ---------------- Souris ---------------- */
   function thingAt(x, y) {
     let best = null, near = 1;
     const aim = (o, dx, dy, k = 1) => { const d = Math.hypot(dx, dy); if (d < 1 && d * k < near) { best = o; near = d * k; } };
@@ -3271,7 +3271,7 @@
     else if (o.ghost) o.prey = null;
     else if (o.bat) { o.mode = "fly"; o.left = 500; o.grip = 0; }
   }
-  function poke(o) {                          // un clic ou un appui
+  function poke(o) {                          // un clic
     if (o.big) pokeLantern();
     else if (o.stem) turnLantern();
     else if (o.gourd) light(o, !o.on);
@@ -3340,7 +3340,7 @@
     time = now;
     wait = 50 * stage.patience(dt, now);
     feel(dt);
-    if (gust.speed > 0 && stage.FINE) Object.assign(lure, { x: ptr.x, y: ptr.y, at: time });
+    if (gust.speed > 0) Object.assign(lure, { x: ptr.x, y: ptr.y, at: time });
     blow(dt);
     tick(dt);
     hangMoon();

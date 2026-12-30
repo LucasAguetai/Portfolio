@@ -255,8 +255,8 @@
     canvas.classList.add("holding");        // la boule tenue passe devant la nav
   }
 
-  addEventListener("pointerdown", (e) => {
-    if (!stage.on || !stage.FINE || e.button !== 0 || rolling) return;
+  function press(e) {
+    if (!stage.on || e.button !== 0 || rolling) return;
     if (e.target.closest && e.target.closest("a, button, input, textarea")) return;
     const [x, y] = stage.at(e), grabbed = ballUnder(x, y);
     if (!grabbed && !pileUnder(x, y)) return;
@@ -266,12 +266,7 @@
       balls.splice(balls.indexOf(grabbed), 1);
     }
     hold(grabbed || makeBall(x, y, 7));
-  });
-
-  /* pas de sélection de texte pendant qu'on roule une boule */
-  addEventListener("selectstart", (e) => { if (rolling) e.preventDefault(); });
-  addEventListener("mousedown", (e) => { if (rolling) e.preventDefault(); });
-
+  }
   function release() {
     if (!rolling) return;
     const b = rolling;
@@ -290,7 +285,12 @@
       balls.splice(i, 1);
     }
   }
-  for (const end of ["pointerup", "pointercancel", "blur"]) addEventListener(end, release);
+  if (stage.FINE) {
+    addEventListener("pointerdown", press);
+    for (const end of ["pointerup", "pointercancel", "blur"]) addEventListener(end, release);
+    /* pas de sélection de texte pendant qu'on roule une boule */
+    for (const type of ["selectstart", "mousedown"]) addEventListener(type, (e) => { if (rolling) e.preventDefault(); });
+  }
 
   function depthOf(b) {
     let d = 1, cur = b;

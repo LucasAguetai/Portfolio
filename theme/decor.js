@@ -7,6 +7,11 @@
      terminal, de la nav et des cartes les plus hautes de chaque partie
    · La souris, le bouton en bas à droite et la boucle d'animation
 
+   Sans souris, sur un téléphone ou une tablette, le décor n'est qu'une ambiance. Il
+   n'écoute aucun geste : la page attendrait sa réponse avant de défiler. Et il laisse
+   la place au reste : 30 images par seconde au plus, des cartes habillées d'avance,
+   et des dessins faits petit à petit.
+
    Un thème appelle decor() en donnant :
      name, icon, label     clé de mémoire, dessin et textes du bouton
      caps, side            hauteur visée au sol, sur la nav et sur les cartes ;
@@ -22,7 +27,7 @@
      draw(dt, now)         dessiner le grand canvas ; false s'il est resté vide
      reset()               tout enlever : le visiteur a coupé le décor
 
-   S'il en a besoin :
+   S'il en a besoin (thingAt, grab, poke, drop et tap ne servent qu'à la souris) :
      below(s)              place à garder sous l'arête d'une carte
      crust(s)              épaisseur de ce qui recouvre l'arête : on se pose dessus
      soil: {high, floor}   le sol a son propre canvas, haut de high px ; les objets
@@ -39,7 +44,8 @@ function decor(theme) {
   "use strict";
 
   const STORE = theme.name + "-off";
-  const FINE = matchMedia("(pointer: fine)").matches;
+  const FINE = matchMedia("(pointer: fine)").matches;       // une souris, un pavé tactile
+  const SHARP = FINE ? 3 : 2;                               // netteté maximale, en pixels d'écran par px
 
   /* ---------------- Outils ---------------- */
   const TAU = Math.PI * 2;
@@ -110,6 +116,7 @@ function decor(theme) {
     localStorage.setItem(STORE, enabled ? "0" : "1");
     if (!enabled) {
       theme.reset();
+      for (const s of surfaces) s.ahead = false;
       letGo();
       sparks.length = later.length = 0;
       ctx.clearRect(0, 0, W, H);
@@ -162,7 +169,8 @@ function decor(theme) {
       el, cap,                                         // carte ; hauteur visée du décor
       nav: !!el && el.matches(".nav"),
       cv, layer, g: (cv || soil || canvas).getContext("2d"),
-      px: 0, py: 0, tilt: 0, at: -Infinity,            // petit canvas : place, date du dessin
+      px: 0, py: 0, dx: 0, dy: 0, tilt: 0,             // petit canvas : place de la carte, décalage de l'un à l'autre, pente
+      at: -Infinity, hollow: false, ahead: false,      // date du dessin ; il y manquait des images ; carte habillée d'avance
       fade: "", veil: 0, was: 0,                       // opacité ; voile derrière la nav
       edgeL: 0, edgeR: 0, y0: 0, slope: 0, round: 0,   // arête et rayon des coins
       left: 0, right: 0, bottom: 0,                    // zone où le décor tient
@@ -394,17 +402,38 @@ function decor(theme) {
      le point du dessin qui se posera à l'origine. */
   const images = {};
   function image(name, w, h, ax, ay, paint, zoom = 1.5) {
-    const k = Math.min(3, Math.ceil(devicePixelRatio || 1) * zoom), key = name + "@" + k;
-    if (images[key]) return images[key];
-    const c = images[key] = document.createElement("canvas"), g = c.getContext("2d");
-    c.width = Math.ceil(w * k);
-    c.height = Math.ceil(h * k);
-    Object.assign(c, { w, h, ax, ay });
-    g.scale(k, k);
-    g.translate(ax, ay);
-    g.imageSmoothingQuality = "high";
-    paint(g);
+    const k = Math.min(SHARP, Math.ceil(devicePixelRatio || 1) * zoom), key = name + "@" + k;
+    if (!images[key]) {
+      const c = images[key] = document.createElement("canvas"), g = c.getContext("2d");
+      c.width = Math.ceil(w * k);
+      c.height = Math.ceil(h * k);
+      Object.assign(c, { ax, ay, w, h });
+      g.scale(k, k);
+      g.translate(ax, ay);
+      g.imageSmoothingQuality = "high";
+      c.todo = () => paint(g);
+      drafts.push(c);
+    }
+    return ready(images[key]);
+  }
+  /* Tous les faire d'un coup figerait un téléphone : passé quelques millisecondes, un
+     dessin attend une des images suivantes, et reste vide d'ici là. Sauf s'il entre dans
+     un autre dessin. */
+  const drafts = [];                          // ceux qui restent à faire
+  let spent = 0, deep = 0, holes = 0;         // temps passé à dessiner ; un dessin dans un autre ; combien ont été posés encore vides
+  function ready(c) {
+    if (c.todo && (FINE || deep || spent < 5)) {
+      const from = performance.now(), { todo } = c;
+      c.todo = null;
+      deep++;
+      todo();
+      if (!--deep) spent += performance.now() - from;
+    }
+    if (c.todo) holes++;
     return c;
+  }
+  function draft() {                          // une fois par image
+    for (spent = 0; drafts.length && spent < 5;) ready(drafts.shift());
   }
   const stamp = (g, c) => g.drawImage(c, -c.ax, -c.ay, c.w, c.h);
 
@@ -462,19 +491,21 @@ function decor(theme) {
   /* ---------------- Pointeur ---------------- */
   const ptr = { x: -999, y: -999, px: -999, py: -999, vx: 0, vy: 0, inside: false };
   const at = (e) => [e.clientX, e.clientY + OY];           // événement → repère du canvas
-  addEventListener("pointermove", (e) => {
-    [ptr.x, ptr.y] = at(e);
-    if (!ptr.inside) { ptr.px = ptr.x; ptr.py = ptr.y; }   // pas de « coup de vent » à l'entrée
-    ptr.inside = true;
-  }, { passive: true });
-  document.documentElement.addEventListener("pointerleave", () => { ptr.inside = false; });
-  addEventListener("pointerup", (e) => { if (e.pointerType !== "mouse") ptr.inside = false; });
-  addEventListener("pointercancel", () => { ptr.inside = false; });
-  addEventListener("blur", () => { ptr.inside = false; });
+  if (FINE) {
+    addEventListener("pointermove", (e) => {
+      [ptr.x, ptr.y] = at(e);
+      if (!ptr.inside) { ptr.px = ptr.x; ptr.py = ptr.y; } // pas de « coup de vent » à l'entrée
+      ptr.inside = true;
+    }, { passive: true });
+    document.documentElement.addEventListener("pointerleave", () => { ptr.inside = false; });
+    addEventListener("pointerup", (e) => { if (e.pointerType !== "mouse") ptr.inside = false; });
+    addEventListener("pointercancel", () => { ptr.inside = false; });
+    addEventListener("blur", () => { ptr.inside = false; });
+  }
 
   /* ---------------- Main ----------------
-     À la souris : attraper un objet, ou cliquer. Au doigt, seulement un appui, pour
-     ne jamais gêner le défilement de la page. */
+     À la souris : attraper un objet, ou cliquer. Au doigt, sur un écran tactile
+     d'ordinateur, seulement un appui, pour ne jamais gêner le défilement de la page. */
   const hand = { held: null, void: null, sweep: { x: 0, y: 0 } };      // objet tenu ; appui dans le vide ; vitesse de la souris, moyennée sur quelques images
   let press = null, under = null, shown = "";
   const over = (el) => !!(el && el.closest && el.closest("a, button, input, textarea"));
@@ -491,7 +522,7 @@ function decor(theme) {
     if (p.o) theme.poke(p.o);
     else theme.tap(...at(e));
   }
-  if (theme.thingAt) {
+  if (FINE && theme.thingAt) {
     addEventListener("pointermove", (e) => {
       under = e.target;
       if (press) press.far = Math.max(press.far, Math.hypot(e.clientX - press.x, e.clientY - press.y));
@@ -572,12 +603,27 @@ function decor(theme) {
     return 1 - 0.75 * s.veil;
   }
 
+  /* Sans souris, le temps est compté : la surface qui attend depuis le plus longtemps
+     d'abord, et les autres s'il en reste. */
+  let until = 0;
+  const rushed = () => !FINE && performance.now() > until;
+  const near = (s) => s.y0 < 2 * H && s.bottom > -H;
+
+  /* À refaire même si rien n'a changé : il y manquait des images. Et de temps en temps au
+     cas où, car un téléphone peut vider les canvas d'une page laissée en arrière-plan. */
+  const old = (s, now) => now - s.at > (s.hollow ? 150 : FINE ? 3000 : 20000);
+  function redraw(s) {
+    holes = 0;
+    theme.paint(s);
+    s.hollow = holes > 0;
+  }
+
   /* Pose le petit canvas sur l'arête de sa carte. Il n'est redessiné que si le
      décor, sa forme ou sa place dans la page a changé : pendant un défilement,
-     il n'y a rien à faire. Et toutes les 3 s au cas où, car un téléphone peut
-     vider les canvas d'une page laissée en arrière-plan. */
+     il n'y a rien à faire. */
   function paintPanel(s, now, dt) {
-    const { cv, g, layer } = s, { side } = theme, dpr = Math.min(devicePixelRatio || 1, 3);
+    if (!FINE && !near(s)) return;
+    const { cv, g, layer } = s, { side } = theme, dpr = Math.min(devicePixelRatio || 1, SHARP);
     const wide = s.edgeR - s.edgeL, tilt = s.slope * wide;
     const top = Math.min(s.y0, s.y0 + tilt), room = theme.room(s);
     const x = s.edgeL - layer.x, y = top - layer.y;
@@ -587,9 +633,14 @@ function decor(theme) {
     const fade = (s.alpha * behindNav(s, dt)).toFixed(2);
     if (s.fade !== fade) cv.style.opacity = s.fade = fade;
 
-    const resized = Math.abs(cv.width - w) > 1 || Math.abs(cv.height - h) > 1;
-    const shift = Math.max(Math.abs(x - s.px), Math.abs(y - s.py), Math.abs(tilt - s.tilt));
-    if (!resized && shift * dpr <= 0.2 && now - s.at <= 3000 && !theme.stale(s, now)) return;
+    const resized = Math.abs(cv.width - w) > 1 || Math.abs(cv.height - h) > 1, bent = Math.abs(tilt - s.tilt) * dpr > 0.2;
+    let moved = Math.max(Math.abs(x - s.px), Math.abs(y - s.py)) * dpr > 0.2;
+    if (moved && !FINE) {                     // sans être refait, il suit la carte, qui glisse en apparaissant
+      s.px = x; s.py = y;
+      cv.style.transform = `translate(${x + s.dx}px, ${y + s.dy}px)`;
+      moved = false;
+    }
+    if (!(resized || bent || moved || old(s, now) || theme.stale(s, now)) || rushed()) return;
 
     s.px = x; s.py = y; s.tilt = tilt; s.at = now;
     if (resized) {
@@ -601,23 +652,24 @@ function decor(theme) {
     /* calé sur les pixels de l'écran, le canvas reste net ; la fraction de pixel
        restante est rendue par le dessin */
     const ox = Math.floor((x - side) * dpr) / dpr, oy = Math.floor((y - room) * dpr) / dpr;
+    s.dx = ox - x; s.dy = oy - y;
     cv.style.transform = `translate(${ox}px, ${oy}px)`;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, cv.width, cv.height);
     g.setTransform(dpr, 0, 0, dpr, (x - ox - s.edgeL) * dpr, (y - oy - top) * dpr);
-    theme.paint(s);
+    redraw(s);
   }
 
   /* Le sol, s'il a son canvas, est calé en bas de l'écran. */
   function paintSoil(now) {
-    const { g } = ground, k = canvas.width / W, h = Math.round(theme.soil.high * k);
-    if (soil.width !== canvas.width || soil.height !== h) { soil.width = canvas.width; soil.height = h; }
-    else if (!theme.stale(ground, now)) return;
+    const { g } = ground, k = canvas.width / W, h = Math.round(theme.soil.high * k), resized = soil.width !== canvas.width || soil.height !== h;
+    if (!(resized || old(ground, now) || theme.stale(ground, now)) || rushed()) return;
+    if (resized) { soil.width = canvas.width; soil.height = h; }
     ground.at = now;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, soil.width, h);
     g.setTransform(k, 0, 0, k, 0, h - H * k);
-    theme.paint(ground);
+    redraw(ground);
   }
 
   /* Dans le ciel, on n'efface et ne redessine que la zone utile : recomposer tout
@@ -646,12 +698,25 @@ function decor(theme) {
     return now - scrolled < 160 ? Infinity : Math.max(1, pace / 1.25) ** 2;
   }
 
+  /* Sans souris, une carte est habillée d'un coup, un écran avant d'arriver : pendant un
+     défilement, il ne reste presque rien à dessiner. */
+  function prepare(s, now) {
+    const { live, alpha } = s;
+    if (!s.el || s.ahead || !near(s) || (s.y0 < H && s.bottom > 0)) return;
+    Object.assign(s, { live: true, alpha: 1, ahead: true });
+    theme.place(s, 240, now);
+    Object.assign(s, { live, alpha, at: -Infinity });
+  }
+
   /* ---------------- Boucle ---------------- */
-  let last = performance.now(), blank = false;
+  let last = performance.now(), blank = false, rest = 28;                 // sans souris, temps à laisser entre deux images
   function frame(now) {
     requestAnimationFrame(frame);
     if (!enabled || document.hidden) { last = now; return; }
+    if (!FINE && now - last < rest) return;
+    const from = performance.now();
     fit();
+    draft();
 
     const dt = Math.max(0, Math.min(2.6, (now - last) / 16.667));   // la 1re image peut être datée d'avant le script
     last = now;
@@ -667,21 +732,32 @@ function decor(theme) {
       layer.y = r.top + OY;
     }
     for (const s of surfaces) {
+      const { live } = s;
       locate(s);
       theme.place(s, dt, now);
+      if (FINE) continue;
+      prepare(s, now);
+      if (s.live && !live) s.at = -Infinity;  // elle arrive : on la refait, ses objets ont grandi depuis
     }
     theme.step(dt, now);
 
-    for (const s of surfaces) if (s.el) paintPanel(s, now, dt);
-    if (soil) paintSoil(now);
+    const turns = [...surfaces.slice(1), ground];
+    if (!FINE) turns.sort((a, b) => a.at - b.at);
+    until = performance.now() + 5;
+    for (const s of turns) if (s.el) paintPanel(s, now, dt); else if (soil) paintSoil(now);
     if (!blank) ctx.clearRect(0, 0, W, H);
     const empty = theme.draw(dt, now) === false;
     if (empty !== blank) canvas.style.visibility = (blank = empty) ? "hidden" : "";       // même vide, un si grand calque coûte
+    rest += (clamp(3 * (performance.now() - from), 28, 90) - rest) * 0.1;                 // un tiers du temps, si possible
   }
 
   /* langue, polices, rotation de l'écran… : la rangée du haut peut changer */
   if (window.ResizeObserver) new ResizeObserver(pickPanels).observe(document.body);
-  requestAnimationFrame(frame);
+  if (FINE) requestAnimationFrame(frame);
+  else {
+    setTimeout(() => requestAnimationFrame(frame), 900);                  // la page s'installe d'abord
+    for (const back of ["visibilitychange", "pageshow"]) addEventListener(back, () => { for (const s of surfaces) s.at = -Infinity; });
+  }
 
   return {
     canvas, ctx, ptr, surfaces, ground, baseY, at, FINE, get on() { return enabled; },
