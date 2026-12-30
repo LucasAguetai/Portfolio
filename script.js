@@ -42,20 +42,20 @@ const I18N_EN = {
     "bachelor's degree (BUT) in computer science at Sorbonne Paris Nord. Since " +
     "October 2022, I've been an apprentice at <strong>Cyber Test Systems</strong>.",
   "about-p2":
-    "What drives me: understanding how systems work — and how they break. " +
+    "What drives me: understanding how systems work, and how they break. " +
     "Between pentesting, network analysis and tool development, I enjoy " +
     "building as much as breaking.",
   "fact-birth": '30/08/2003 (<span id="age">23</span> y/o)',
-  "fact-school": "EPITA — cybersecurity",
+  "fact-school": "EPITA, cybersecurity",
   "fact-uptime": "apprenticeship since Oct 2022",
   "fact-lang": "native French · C1 English",
-  "cts-badge": "2022 — today",
+  "cts-badge": "2022 - today",
   "cts-title": 'Cybersecurity engineer apprentice <span class="at">@</span> Cyber Test Systems',
   "cts-sub": "Apprenticeship · since October 2022",
   "cts-redacted":
     '<span class="prompt">$</span> cat missions.txt<br>' +
-    '<span class="redacted-out">cat: missions.txt: Permission denied — 🔒 confidential</span>',
-  "epita-badge": "2024 — today",
+    '<span class="redacted-out">cat: missions.txt: Permission denied 🔒 confidential</span>',
+  "epita-badge": "2024 - today",
   "epita-title": 'Cybersecurity engineering cycle <span class="at">@</span> EPITA',
   "epita-sub": "Computer science engineering school · Paris",
   "epita-list":
@@ -81,7 +81,7 @@ const I18N_EN = {
     "<li>Cryptography</li><li>Cyber crisis management</li>",
   "skill2-title": "Development",
   "skill2-list":
-    "<li>C — 42SH, kernel</li><li>Python</li><li>Java / C++ / JS</li>" +
+    "<li>C (42SH, kernel)</li><li>Python</li><li>Java / C++ / JS</li>" +
     "<li>Assembly</li><li>Secure development</li>" +
     "<li>Algorithms &amp; data structures</li>",
   "skill3-title": "Networks &amp; systems",
@@ -129,9 +129,6 @@ const I18N_EN = {
   "pk-desc":
     "Rebuilding an operating system kernel from scratch: boot, memory " +
     "management, interrupts. Understanding the machine where it all begins.",
-  "contact-cmd":
-    '<span class="prompt">$</span> ping lucas.aguetai.fr ' +
-    '<span class="status-ok">— 0% packet loss, I reply fast.</span>',
   "contact-p": "A project, an opportunity, a security question? Drop me a line.",
 };
 
@@ -239,7 +236,7 @@ function typeLoop() {
 const TERMINAL_LINES = {
   fr: [
     { html: '<span class="t-prompt">lucas@aguetai:~$</span> <span class="t-cmd">whoami</span>', delay: 400 },
-    { html: '<span class="t-out">Lucas Aguetaï — Ingénieur cybersécurité</span>', delay: 250 },
+    { html: '<span class="t-out">Lucas Aguetaï, ingénieur cybersécurité</span>', delay: 250 },
     { html: '<span class="t-prompt">lucas@aguetai:~$</span> <span class="t-cmd">cat skills.txt</span>', delay: 700 },
     { html: '<span class="t-out">[ pentest, réseaux, python, C, linux, CTF ]</span>', delay: 250 },
     { html: '<span class="t-prompt">lucas@aguetai:~$</span> <span class="t-cmd">nmap -sV lucas.aguetai.fr</span>', delay: 800 },
@@ -253,7 +250,7 @@ const TERMINAL_LINES = {
   ],
   en: [
     { html: '<span class="t-prompt">lucas@aguetai:~$</span> <span class="t-cmd">whoami</span>', delay: 400 },
-    { html: '<span class="t-out">Lucas Aguetaï — Cybersecurity engineer</span>', delay: 250 },
+    { html: '<span class="t-out">Lucas Aguetaï, cybersecurity engineer</span>', delay: 250 },
     { html: '<span class="t-prompt">lucas@aguetai:~$</span> <span class="t-cmd">cat skills.txt</span>', delay: 700 },
     { html: '<span class="t-out">[ pentest, networks, python, C, linux, CTF ]</span>', delay: 250 },
     { html: '<span class="t-prompt">lucas@aguetai:~$</span> <span class="t-cmd">nmap -sV lucas.aguetai.fr</span>', delay: 800 },
